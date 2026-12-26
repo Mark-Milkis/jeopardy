@@ -49,9 +49,6 @@ coverage/
 screens/
 screenshots/
 
-# Design system mockup (standalone, not part of the app)
-design-system/
-
 # Docker files
 Dockerfile*
 docker-compose*.yml

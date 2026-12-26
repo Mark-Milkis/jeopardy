@@ -126,7 +126,7 @@ components:
 
 # Design System: Jeopardy Pro
 
-The system is built into the v2 app (`client/src`: React 19, Vite, Tailwind 4 and shadcn/ui; tokens in `client/src/index.css`, components in `client/src/components/ui/` and `client/src/components/jeopardy/`). `design-system/` remains as the reference: a clickable prototype of a whole game on local sample data plus a static style guide at `/guide` (run `npm run dev` there, port 5180). Token values on this page are the same in both places; the app copy is the one that ships.
+The React 19 app in `client/src` uses Vite, Tailwind 4 and shadcn/ui. The design tokens live in `client/src/index.css`, the shared controls in `client/src/components/ui/` and the game components in `client/src/components/jeopardy/`. Use the [multiplayer lab](README.md#rehearse-a-multiplayer-game) to see the host, player and audience screens together.
 
 ## Overview
 
@@ -204,7 +204,7 @@ A single blue ramp, one gold, three signal colours and a paper pair. Gold is nev
 
 ## Layout
 
-The page is a 1320px maximum column with 16px gutters on phones and 32px from 640px. Sections are separated by a hairline and 48 to 64px of vertical space.
+The game browser and editor use a centred `max-w-6xl` column with 16px gutters on phones and 24px from 640px.
 
 The TV frame is a 16:9 size container. The board is a six-column grid with a 1.3-fraction header row and five equal value rows, with 0.7% gaps showing black grout. Scores are not on the board by default (see Any number of players); when the host turns them on, the grid gives up the bottom of the frame to a score strip, and category titles are re-fitted to the shorter header.
 
@@ -224,7 +224,7 @@ Hard offsets, never glows. Depth is a stack of black edges and drops, like lit s
 - **Key** (`box-shadow: 0 3px 0 0 #020202`): under every filled button. On press the button moves 2px down and the shadow shrinks to `0 1px 0 0 #020202`.
 - **Numeral drop** (`text-shadow: 0.06em 0.08em 0 #020202`; large `0.05em 0.07em 0 #020202`): on gold numerals and white titles over blue.
 - **Tile** (`inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 -0.8vh 1.6vh rgb(0 0 0 / 0.28)`): the quiet bevel on board cells.
-- **Sheet** (`0 0.3rem 1.5rem rgb(2 2 2 / 0.55)`): TV frames, phone frames, dialogs, popovers.
+- **Sheet** (`0 0.3rem 1.5rem rgb(2 2 2 / 0.55)`): TV frame, host sheets, lab panels, dialogs, popovers.
 - **Armed pulse** (`armed` animation, 0.9s loop): the open buzzer's ring. It is the only looping glow, and it is a state signal.
 
 ### Named Rules
@@ -280,7 +280,7 @@ The pad is the whole screen. Six states, each a word, an icon and a colour: clos
 
 ## Any number of players
 
-The app has no player limit: `maxPlayers` is gone from the server state, the join handlers and the host and player settings. Every place a player appears has a rule that holds from 3 players to well past 12, so no screen can overflow, truncate a name to nothing or grow unbounded. The app was driven through a full game at 3 players, at 12 players with long names, and joined by 30 players; the prototype's stepper runs 3 to 12 and its Add player button goes beyond.
+The app has no player limit. Every place a player appears has a rule that holds from 3 players to well past 12, so no screen can overflow, truncate a name to nothing or grow unbounded. The app was driven through a full game at 3 players, at 12 players with long names, and joined by 30 players.
 
 | Where | Rule |
 | --- | --- |
@@ -303,22 +303,6 @@ Two settings the host controls from the Game menu (the hamburger in the host bar
 - **Show who's in control** (on by default). A thin bar under the board names the player who picks next. It never shows a score. "In control" is the last player to answer correctly; a Daily Double player keeps control. The server now tracks it as `controlPlayerId`, with `missedPlayerIds` (who already answered the open clue) alongside it.
 
 Game over always shows the standings, whatever the setting.
-
-## Prototype
-
-`design-system/` is a click-through of a whole game with no server. State is a pure reducer in `src/game/engine.ts` and one store persisted to `localStorage` (key `practice-game-prototype-v1`), so every window on the same browser stays in sync.
-
-| Route | What it is |
-| --- | --- |
-| `/` | Hub: the host phone, a player phone and the audience TV side by side (three columns from 1280px; tabs below that), plus the prototype controls |
-| `/host` | The host app alone, full screen on a phone |
-| `/board` | The audience TV alone, letterboxed 16:9, with a full-screen button |
-| `/player` | One player's phone (picker for who) |
-| `/guide` | The static style guide: palette, type, buttons, forms, every screen at 3 and 12 players, the Final flow and the adoption plan |
-
-The prototype controls stand in for other people and the network, and are not part of the app: player count (3 to 12), long names, the scores setting, Buzz as a chosen player, Random buzz, Race of N, Early buzz, Everyone wagers, Everyone answers Final, Finish round, Go to Final and Reset.
-
-The game flow it follows: pick a clue; read it; open buzzers; buzz (first valid wins; an early buzz costs a 1 second lockout); judge, where a miss re-opens the buzzers for the others and a correct answer gives control; Daily Double (select the player, wager within limits, clue, judge); end the round; Final Jeopardy (wagers, clue, answers, reveal lowest score first one at a time, "Reveal next", final standings); game over and New game.
 
 ## Do's and Don'ts
 
@@ -362,16 +346,14 @@ Collected 24 Dec 2026. Observations are measured from the sources; every design 
 | Light surface | #e2e2e2 with #121319 text | `paper` #f4f4f8 with `ink` #121319 |
 | Set (Season 43 image) | deep blue and violet walls, cyan and magenta trim, warm orange accents, black floor | blue ramp, magenta and cyan used only as markers; no imagery copied |
 
-**Fonts (all SIL Open Font License 1.1, self-hosted WOFF2 in `design-system/public/fonts`, latin subset, `font-display: swap`; licence texts ship beside the files)**
+**Fonts (all SIL Open Font License 1.1, self-hosted WOFF2 in `client/src/public/fonts`, Latin subset, `font-display: swap`; licence texts ship beside the files)**
 - Anton (The Anton Project Authors, https://github.com/googlefonts/AntonFont): stands in for the extra-condensed grotesque on the board.
 - Bitter 400/700 (The Bitter Project Authors, https://github.com/solmatas/BitterPro): stands in for the clue serif.
 - Barlow Condensed 500/600/700 and Barlow 400/500/600 (The Barlow Project Authors, https://github.com/jpt/barlow): stand in for the DIN-style condensed sans and body.
 
 Candidates compared in a rendered specimen before choosing: Anton, League Gothic, Bebas Neue, Antonio, Oswald, Fjalla One; Bitter, Kadwa, Gelasio, Arvo, Rokkitt, Alike, Domine, Noticia Text, Zilla Slab.
 
-## Adopting this in the app
-
-Status: built. The app now runs on this system end to end. This section records what changed and where, and how it was checked.
+## App implementation
 
 **Foundation**
 1. React 18.2 to 19 (`react` 19.3, `@types/react` 19). The shadcn components use the React 19 ref-as-prop style.
@@ -402,7 +384,7 @@ Each screen was driven at 3 and at 12 players, scores on and off, at 390px, 768p
 
 - Verified in Chrome only (headless Chrome at 390, 768, 1024, 1280, 1440 and 1920 wide). Safari, Firefox and real phones are untested; container-query units need a current browser (Safari 16+, Chrome 105+).
 - Players in the verification runs were real browser pages for the host, the board and one player, and socket.io clients for the rest. Real buzzer latency across a network, wake lock and haptics on a phone were not exercised.
-- The TV shows the correct response in Final Jeopardy only after the host judges that player.
+- The audience board shows the player's Final Jeopardy response and, after judging, the verdict and score. Only the host receives the clue's correct answer.
 - A loaded game is held in server memory, like the rest of the game state, so restarting the server clears it.
 - Clue images come from the game's media URLs through the server's `/media` route and need network access to the source. Offline, the host and the TV show an "Image unavailable" notice instead of a broken image.
 - The TV frames and the board were checked by measurement at 1280x720, not on a real television.

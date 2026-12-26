@@ -405,4 +405,4 @@ Each screen was driven at 3 and at 12 players, scores on and off, at 390px, 768p
 - Clue images come from the game's media URLs through the server's `/media` route and need network access to the source. Offline, the host and the TV show an "Image unavailable" notice instead of a broken image.
 - The TV frames and the board were checked by measurement at 1280x720, not on a real television.
 - `VersionBadge.tsx` is unused by the app and was not restyled.
-- Sample data in `games/00test.json` contains some mis-encoded characters (for example "ÌPipedreamsÎ"); this is in the data, not the UI.
+- The sample game `games/00test.json` had five strings stored with Windows-1252 bytes read as Mac Roman ("ìCan you see anything?î", "Eva PerÛn", "Itís", "OíHara"); their `clue_html` entities were right. The data is repaired. Games fetched from J-Archive were checked and arrive correctly encoded, so the app itself needed no change.

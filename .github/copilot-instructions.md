@@ -298,8 +298,9 @@ Detailed plans for implementing missing features from the legacy version.
 **Backend Integration**:
 - Endpoints already exist and functional:
   - `GET /api/seasons` - Returns array of seasons with custom games at top (id='00')
-  - `GET /api/seasons/:id` - Returns games in season (or custom games if id='00')
+  - `GET /api/seasons/:id` - Returns games in season (or custom games if id='00'); rows carry `game_complete` and `clues` when known
   - `GET /api/games/:id` - Returns full game data
+  - `GET /api/games/:id/status` - `{ id, game_complete, clues, total: 61 }`, cached; J-Archive checks are serialized (`server/lib/gameStatus.js`)
   - `DELETE /api/games/:id` - Delete custom game (id must start with 'custom_' or '00')
 
 **Data Transformation Required**:

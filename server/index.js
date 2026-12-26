@@ -80,6 +80,7 @@ app.get('/health', function(req, res) {
 // JSON API (active)
 app.get('/api/seasons', api.seasons);
 app.get('/api/seasons/:id', api.season);
+app.get('/api/games/:id/status', api.gameStatus);
 app.get('/api/games/:id', api.game);
 app.post('/api/games', api.saveGame);
 app.delete('/api/games/:id', api.deleteGame);

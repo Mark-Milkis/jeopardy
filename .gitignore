@@ -1,6 +1,8 @@
 node_modules/
 public/bower_components
 games/
+# Server caches (season list status)
+.data/
 
 # Generated version files (created by scripts/sync-version.js)
 server/version.json

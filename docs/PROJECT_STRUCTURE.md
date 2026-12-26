@@ -64,8 +64,9 @@ jeopardy/
 ### `/server/routes/` - Route Handlers
 - **api.js** - J! Archive scraping endpoints
   - `GET /api/seasons` - List available seasons
-  - `GET /api/seasons/:id` - Get season details
+  - `GET /api/seasons/:id` - Get season details (games already checked carry `game_complete` and `clues`)
   - `GET /api/games/:id` - Get game data
+  - `GET /api/games/:id/status` - `{ id, game_complete, clues, total }`; J-Archive games are fetched one at a time and cached in `.data/game-status.json` (429 when the queue is full)
   - `POST /api/games` - Save custom game
   - `DELETE /api/games/:id` - Delete game
 - **proxy.js** - Media proxy for J! Archive assets
@@ -73,6 +74,9 @@ jeopardy/
 - **index.js** - Root handlers
   - `GET /` - Info page pointing to React app
   - `GET /partials/:name` - Legacy stub (404)
+
+### `/server/lib/` - Helpers
+- **gameStatus.js** - Complete/incomplete cache and the polite, serialized J-Archive check queue
 
 ### `/server/sockets/` - Socket.IO Handlers
 - **gameSocket.js** - Real-time game management

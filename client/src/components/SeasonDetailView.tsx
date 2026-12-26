@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeftIcon, CheckIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react';
+import { ArrowLeftIcon, CheckIcon, Loader2Icon, PlusIcon, TriangleAlertIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,128 @@ interface Game {
   description?: string;
   note?: string;
   game_complete?: boolean;
+  clues?: number;
+}
+
+/* ---------- Complete / incomplete status ---------- */
+
+const TOTAL_CLUES = 61;
+type Status = { complete: boolean; clues: number };
+type Outcome = Status | 'skip' | 'busy' | 'error';
+
+// The season page has no completeness marker, so games are checked one by one through /api/games/:id/status,
+// which queues and caches the J-Archive fetches. Only rows on screen are checked, two at a time; a row that
+// scrolled away before its turn is skipped and checked when it comes back.
+const knownStatus = new Map<string, Status>();
+const statusJobs: Array<{ id: string; wanted: () => boolean; settle: (o: Outcome) => void }> = [];
+let statusRunning = 0;
+
+function pumpStatusJobs() {
+  while (statusRunning < 2 && statusJobs.length > 0) {
+    const job = statusJobs.shift()!;
+    if (!job.wanted()) {
+      job.settle('skip');
+      continue;
+    }
+    statusRunning++;
+    fetch(`/api/games/${encodeURIComponent(job.id)}/status`)
+      .then(async (r): Promise<Outcome> => {
+        if (r.status === 429) return 'busy';
+        if (!r.ok) return 'error';
+        const d = await r.json();
+        const s = { complete: !!d.game_complete, clues: Number(d.clues) || 0 };
+        knownStatus.set(job.id, s);
+        return s;
+      })
+      .catch((): Outcome => 'error')
+      .then((o) => job.settle(o))
+      .finally(() => {
+        statusRunning--;
+        pumpStatusJobs();
+      });
+  }
+}
+
+function useGameStatus(game: Game) {
+  const [status, setStatus] = useState<Status | undefined>(() =>
+    game.game_complete !== undefined ? { complete: game.game_complete, clues: game.clues ?? (game.game_complete ? TOTAL_CLUES : 0) } : knownStatus.get(game.id),
+  );
+  const [phase, setPhase] = useState<'idle' | 'queued' | 'error'>('idle');
+  const [visible, setVisible] = useState(false);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const visibleRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!el || status) return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        visibleRef.current = entry.isIntersecting;
+        setVisible(entry.isIntersecting);
+      },
+      { rootMargin: '80px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el, status]);
+
+  useEffect(() => {
+    if (status || phase !== 'idle' || !visible) return;
+    setPhase('queued');
+    statusJobs.push({
+      id: game.id,
+      wanted: () => mountedRef.current && visibleRef.current,
+      settle: (o) => {
+        if (!mountedRef.current) return;
+        if (o === 'skip') setPhase('idle');
+        else if (o === 'busy') window.setTimeout(() => mountedRef.current && setPhase('idle'), 4000);
+        else if (o === 'error') setPhase('error');
+        else setStatus(o);
+      },
+    });
+    pumpStatusJobs();
+  }, [status, phase, visible, game.id]);
+
+  const retry = useCallback(() => setPhase('idle'), []);
+  return { status, failed: phase === 'error', ref: setEl, retry };
+}
+
+function GameStatus({ game }: { game: Game }) {
+  const { status, failed, ref, retry } = useGameStatus(game);
+  const missing = status ? Math.max(0, TOTAL_CLUES - status.clues) : 0;
+  return (
+    <span ref={ref} className="inline-flex min-h-7 items-center">
+      {status ? (
+        status.complete ? (
+          <Badge variant="ok" title={`All ${TOTAL_CLUES} clues`}>
+            <CheckIcon aria-hidden /> Complete
+          </Badge>
+        ) : (
+          <Badge variant="warn" title={`${status.clues} of ${TOTAL_CLUES} clues`}>
+            <TriangleAlertIcon aria-hidden /> {missing} {missing === 1 ? 'clue' : 'clues'} missing
+          </Badge>
+        )
+      ) : failed ? (
+        <span className="inline-flex flex-wrap items-center gap-x-2 text-[0.9375rem] text-muted-foreground">
+          Not checked
+          <Button variant="ghost" size="sm" onClick={retry}>
+            Try again
+          </Button>
+        </span>
+      ) : (
+        <Badge variant="wait">
+          <Loader2Icon className="animate-spin motion-reduce:animate-none" aria-hidden /> Checking…
+        </Badge>
+      )}
+    </span>
+  );
 }
 
 const SeasonDetailView: React.FC = () => {
@@ -28,7 +150,6 @@ const SeasonDetailView: React.FC = () => {
   const [result, setResult] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   const isCustomGamesSection = seasonId === '00';
-  const hasStatus = games.some((g) => g.game_complete !== undefined);
 
   useEffect(() => {
     fetchGames();
@@ -78,7 +199,7 @@ const SeasonDetailView: React.FC = () => {
   return (
     <Page
       title={isCustomGamesSection ? 'Custom games' : `Season ${seasonId}`}
-      subtitle={isCustomGamesSection ? 'Games created with the editor.' : 'Select a game to host.'}
+      subtitle={isCustomGamesSection ? 'Games created with the editor.' : `Select a game to host. Complete means the archive has all ${TOTAL_CLUES} clues.`}
       actions={
         <>
           {isCustomGamesSection && (
@@ -125,7 +246,7 @@ const SeasonDetailView: React.FC = () => {
             <TableRow className="hover:bg-transparent">
               <TableHead>Game</TableHead>
               <TableHead>Comments</TableHead>
-              {hasStatus && <TableHead>Status</TableHead>}
+              <TableHead>Status</TableHead>
               <TableHead className="md:text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -140,16 +261,9 @@ const SeasonDetailView: React.FC = () => {
                 <TableCell data-label="Comments" className="max-w-md text-muted-foreground">
                   {game.note || game.description || '—'}
                 </TableCell>
-                {hasStatus && (
-                  <TableCell data-label="Status" className="empty:max-md:hidden">
-                    {game.game_complete !== undefined && (
-                      <Badge variant={game.game_complete ? 'ok' : 'warn'}>
-                        {game.game_complete ? <CheckIcon aria-hidden /> : <TriangleAlertIcon aria-hidden />}
-                        {game.game_complete ? 'Complete' : 'Incomplete'}
-                      </Badge>
-                    )}
-                  </TableCell>
-                )}
+                <TableCell data-label="Status">
+                  <GameStatus game={game} />
+                </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-2 max-md:mt-2 md:justify-end">
                     <Button variant="outline" size="sm" className="max-md:h-11 max-md:flex-1" onClick={() => setSelectedGameId(game.id)}>

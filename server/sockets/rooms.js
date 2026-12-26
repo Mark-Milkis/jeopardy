@@ -1,0 +1,194 @@
+const { randomInt, randomUUID } = require('node:crypto');
+
+function setting(name, fallback) {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
+  return value;
+}
+
+function publicState(game) {
+  return {
+    ...game,
+    categories: game.categories.map(({ clues, ...category }) => ({
+      ...category,
+      clues: clues.map(({ answer, ...clue }) => clue)
+    })),
+    players: game.players.map(({ socketId, ...player }) => player)
+  };
+}
+
+module.exports = function createRooms(io, createGame, {
+  limit = setting('ROOM_LIMIT', 100),
+  grace = setting('ROOM_HOST_GRACE_MS', 30 * 60_000),
+  idle = setting('ROOM_FINISHED_IDLE_MS', 10 * 60_000),
+  maxAge = setting('ROOM_MAX_AGE_MS', 12 * 3600_000),
+  cooldown = setting('ROOM_CODE_COOLDOWN_MS', 3600_000),
+  interval = setting('ROOM_SWEEP_MS', 60_000)
+} = {}) {
+  const rooms = new Map();
+  const retired = new Map();
+
+  function broadcast(code) {
+    const room = rooms.get(code);
+    if (!room) return;
+    io.to(`hosts:${code}`).emit('gameState:update', room.game);
+    io.to(code).except(`hosts:${code}`).emit('gameState:update', publicState(room.game));
+  }
+
+  function expire(room, now) {
+    const { game, created, emptySince } = room;
+    const reason = now - created >= maxAge ? 'The game reached its time limit.'
+      : game.hostAwayUntil && now >= game.hostAwayUntil ? 'The host did not reconnect in time.'
+      : game.phase === 'GAME_OVER' && emptySince && now - emptySince >= idle ? 'The finished game was idle.'
+      : null;
+    if (!reason) return false;
+    const code = game.gameId;
+    rooms.delete(code);
+    retired.set(code, now + cooldown);
+    io.to(code).emit('game:closed', { reason });
+    io.in(code).disconnectSockets(true);
+    return true;
+  }
+
+  function sweep() {
+    const now = Date.now();
+    for (const room of rooms.values()) expire(room, now);
+    for (const [code, until] of retired) if (now >= until) retired.delete(code);
+  }
+  const timer = setInterval(sweep, interval);
+  timer.unref();
+  io.httpServer?.once('close', () => clearInterval(timer));
+
+  function allocate() {
+    sweep();
+    if (rooms.size >= limit) return null;
+    const start = randomInt(10000);
+    for (let i = 0; i < 10000; i++) {
+      const code = String((start + i) % 10000).padStart(4, '0');
+      if (!rooms.has(code) && !retired.has(code)) return code;
+    }
+    return null;
+  }
+
+  function bind(socket) {
+    let room;
+    let role;
+    let playerId;
+
+    function attach(target, as) {
+      room = target;
+      role = as;
+      const { game } = room;
+      socket.join(game.gameId);
+      room.emptySince = null;
+      if (role === 'host') {
+        socket.join(`hosts:${game.gameId}`);
+        room.hosts.add(socket.id);
+        game.hostAwayUntil = null;
+      }
+    }
+
+    socket.on('game:create', (reply) => {
+      if (typeof reply !== 'function') return;
+      if (room) return reply({ ok: false, reason: 'Already in a game.' });
+      const gameId = allocate();
+      if (!gameId) return reply({ ok: false, reason: 'No rooms available. Please try again later.' });
+      const hostKey = randomUUID();
+      const target = {
+        game: createGame(gameId), created: Date.now(), hostKey, hosts: new Set(),
+        playerKeys: new Map(), rounds: null
+      };
+      rooms.set(gameId, target);
+      attach(target, 'host');
+      reply({ ok: true, gameId, hostKey });
+      broadcast(gameId);
+    });
+
+    socket.on('game:join', (data, reply) => {
+      if (typeof reply !== 'function') return;
+      if (room) return reply({ ok: false, reason: 'Already in a game.' });
+      const { gameId, role: as, hostKey, playerKey } = data || {};
+      const target = rooms.get(gameId);
+      if (!target || expire(target, Date.now())) return reply({ ok: false, reason: 'Game not found.' });
+      if (!['host', 'board', 'player'].includes(as)) return reply({ ok: false, reason: 'Choose a screen.' });
+      if (as === 'host' && hostKey !== target.hostKey) {
+        return reply({ ok: false, reason: 'Open the private host link on this device to control this game.' });
+      }
+      attach(target, as);
+      if (role === 'player' && playerKey) {
+        const player = room.game.players.find(p => room.playerKeys.get(p.id) === playerKey);
+        if (player) {
+          if (player.socketId) io.to(player.socketId).emit('player:replaced');
+          playerId = player.id;
+          player.isConnected = true;
+          player.socketId = socket.id;
+        }
+      }
+      reply({ ok: true, playerId });
+      if (role === 'host' || playerId) broadcast(gameId);
+      else socket.emit('gameState:update', publicState(room.game));
+    });
+
+    socket.on('disconnect', () => {
+      if (!room || rooms.get(room.game.gameId) !== room) return;
+      const { game } = room;
+      const now = Date.now();
+      if (!io.sockets.adapter.rooms.has(game.gameId)) room.emptySince = now;
+      if (role === 'host' && room.hosts.delete(socket.id) && !room.hosts.size) {
+        game.hostAwayUntil = now + grace;
+        broadcast(game.gameId);
+      }
+      const player = game.players.find(p => p.id === playerId && p.socketId === socket.id);
+      if (player) {
+        player.isConnected = false;
+        player.socketId = null;
+        broadcast(game.gameId);
+      }
+    });
+
+    // Only a verified connection can supply the room and acting player to gameplay handlers.
+    function on(event, handler) {
+      socket.on(event, (data, ack) => {
+        const reply = typeof ack === 'function' ? ack : () => {};
+        const reject = reason => {
+          reply({ ok: false, reason });
+          socket.emit('game:denied', { reason });
+        };
+        if (!room || rooms.get(room.game.gameId) !== room || expire(room, Date.now())) return reject('Game not found.');
+        const { game } = room;
+        const gameId = game.gameId;
+        if (data?.gameId !== undefined && data.gameId !== gameId) return reject('Wrong game.');
+        const payload = { ...data, gameId };
+        if (event.startsWith('player:')) {
+          if (role !== 'player') return reject('Join as a player first.');
+          const current = game.players.find(p => p.id === playerId);
+          if (event === 'player:join' || event === 'player:rejoinAs') {
+            if (current) return reject('Already playing.');
+            if (game.locked) return reject('The host has locked this game.');
+          } else {
+            if (!current || current.socketId !== socket.id || (data?.playerId !== undefined && data.playerId !== playerId)) {
+              return reject('Use the connected player device.');
+            }
+            payload.playerId = playerId;
+          }
+        } else if (role !== 'host') {
+          return reject('Host access required.');
+        }
+        handler(payload, reply, room);
+      });
+    }
+
+    function claim(player) {
+      playerId = player.id;
+      const playerKey = randomUUID();
+      room.playerKeys.set(playerId, playerKey);
+      player.isConnected = true;
+      player.socketId = socket.id;
+      socket.emit('player:joined', { playerId, playerKey });
+      broadcast(room.game.gameId);
+    }
+    return { on, claim };
+  }
+
+  return { bind, broadcast, getGame: code => rooms.get(code)?.game };
+};

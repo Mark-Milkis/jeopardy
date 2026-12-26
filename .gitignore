@@ -1,3 +1,11 @@
 node_modules/
 public/bower_components
 games/
+# Server caches (season list status)
+.data/
+
+# Local Docker build metadata
+.env.build
+
+# Build outputs
+client/src/dist/

@@ -128,7 +128,7 @@
       "id": "308291",
       "daily_double": true,
       "clue_html": "&#x201C;Pipedreams&#x201D; is a public radio program devoted to this keyboard instrument",
-      "clue_text": "ìPipedreamsî is a public radio program devoted to this keyboard instrument",
+      "clue_text": "“Pipedreams” is a public radio program devoted to this keyboard instrument",
       "correct_response": "the organ"
     },
     "clue_J_4_3": {
@@ -305,7 +305,7 @@
       "id": "308339",
       "clue_html": "In 2012 this former Argentine first lady was honored on that country&apos;s 100-peso note",
       "clue_text": "In 2012 this former Argentine first lady was honored on that country's 100-peso note",
-      "correct_response": "Eva PerÛn"
+      "correct_response": "Eva Perón"
     },
     "clue_DJ_3_2": {
       "id": "308326",
@@ -383,7 +383,7 @@
       "id": "308331",
       "daily_double": true,
       "clue_html": "It&#x2019;s the basic monetary unit of Gibraltar",
-      "clue_text": "Itís the basic monetary unit of Gibraltar",
+      "clue_text": "It’s the basic monetary unit of Gibraltar",
       "correct_response": "the pound"
     },
     "clue_DJ_3_4": {
@@ -396,7 +396,7 @@
       "id": "308333",
       "daily_double": true,
       "clue_html": "Suellen &amp; Carreen O&#x2019;Hara are a flighty pair of sisters in this novel.",
-      "clue_text": "Suellen & Carreen OíHara are a flighty pair of sisters in this novel.",
+      "clue_text": "Suellen & Carreen O’Hara are a flighty pair of sisters in this novel.",
       "correct_response": "Gone with the Wind"
     },
     "clue_DJ_5_4": {
@@ -458,7 +458,7 @@
     },
     "clue_FJ": {
       "clue_html": "In Africa on Nov. 26, 1922, he anxiously asked Howard Carter, &#x201C;Can you see anything?&#x201D;",
-      "clue_text": "In Africa on Nov. 26, 1922, he anxiously asked Howard Carter, ìCan you see anything?î",
+      "clue_text": "In Africa on Nov. 26, 1922, he anxiously asked Howard Carter, “Can you see anything?”",
       "correct_response": "Lord Carnarvon"
     }
   }

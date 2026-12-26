@@ -71,7 +71,6 @@ Located in `client/src/`:
 - **Score Management**: Context methods `handleJudgment(correct)`, `updateScore(playerId, delta)`
 
 ### Legacy Code Coexistence
-- Old AngularJS code archived in `/legacy-angular/` - **DO NOT MODIFY**
 - Legacy code kept for reference only (see `/legacy-angular/README.md`)
 - New React code is the active codebase in `client/src/`
 - Backend `app.js` maintains legacy routes for backwards compatibility

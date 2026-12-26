@@ -10,7 +10,7 @@ web
 
 - **The host (and tinkerer).** One person at a laptop or phone who runs the game: loads a game, opens clues, arms the buzzers, judges responses, handles Daily Doubles and Final Jeopardy, and fixes scores. They also pick or build games in the seasons browser and the editor. They are reading the host screen under time pressure while talking, often with a phone or tablet in hand.
 - **Contestants.** Friends, family or study-group members playing from their own phones, using the buzzer, wager and Final Jeopardy answer screens.
-- **The room.** A shared display (TV, projector or second monitor) running the board view, read from across a room.
+- **The room.** A shared display (TV, projector or second monitor) running the board view, read from across a room. Optional: a game can run phones-only, with no shared display, for a video call or a room without a screen.
 
 ## Product Purpose
 
@@ -22,9 +22,9 @@ A self-hosted, no-account practice game that reproduces the structure and timing
 
 ## Operating Context
 
-- The host console, player phones and the audience board are three separate browser views of one live game.
+- The host console, player phones and the audience board are three separate browser views of one live game. In a phones-only room the phones show the board, the clue and the correct response themselves, and the audience board is optional.
 - Games come from J! Archive seasons and episodes or from the in-app editor. Clue text, category names, media and comments come from archive data and are often long.
-- The audience board is shown on a distant screen; phones are held in one hand.
+- The audience board is shown on a distant screen; phones are held in one hand. A player's phone only ever receives the clue that is open, never the clues still to come or where the Daily Doubles are.
 - Runs in Docker or on a local network; deployed builds are served by the Node server.
 
 ## Capabilities and Constraints

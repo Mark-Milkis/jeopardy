@@ -37,8 +37,19 @@ Choose **Host a game**. Every new room gets its own four-digit code, including a
 
 - On HTTPS or localhost, the visible player and host rooms request a screen wake lock. The host keeps it while browsing, previewing, or editing games in the room. The audience board, standalone library, and multiplayer lab do not request it. The browser or device can still deny the request, for example in battery saver mode.
 - **Invite** shows the QR and **Lock game**. Players can join mid-game until locked. A returning player on their original browser can reconnect even when locked. When unlocked, players can also claim disconnected seats by name. Use separate browser profiles or devices for different players in the same room.
-- The code is not a host credential. The browser remembers a private host key per room. Reopen the same host URL in that browser, or use **Invite → Add another host device** to share a private link with a trusted co-host. Never project this link. Only hosts receive clue answers over Socket.IO. The separate game library and editor are still public; use a trusted network.
+- The code is not a host credential. The browser remembers a private host key per room. Reopen the same host URL in that browser, or use **Invite → Add another host device** to share a private link with a trusted co-host. Never project this link. Only hosts receive clue responses, and players and the board are sent a clue's text and media only while it is open, so nobody can read ahead or spot the Daily Doubles from their device. The separate game library and editor are still public; use a trusted network.
 - Set `PUBLIC_URL` on the server to the site's full HTTP(S) base URL for QR links. Otherwise links use the current site, replacing localhost with a detected private IPv4 address and keeping the frontend port. For phones, use the same Wi-Fi and allow access to that port. On a machine with several network adapters, set `PUBLIC_URL` explicitly if detection picks the wrong one. Never expose Vite to the public internet.
+
+## Play without a TV
+
+No screen to cast, or everyone on a video call? Choose **Phones only** under **How you play** when you host (or preview a game from the library), instead of **Play with a TV**. You can switch at any time in **Game menu → How you play**. Every phone then shows what the audience board would:
+
+- **Picking a clue:** the real board, six categories across and five rows down, readable from 320px wide. Tap a category name to read it in full. **Show scores on phones** adds a standings strip; your own score is always in the header.
+- **Reading and buzzing:** the clue in the board's type, with its image. Audio and video start with a tap on each phone. A small buzzer sits under the clue and stays there once the buzzers open.
+- **After each clue:** every phone shows the correct response and who got it, for six seconds.
+- **Daily Doubles, the end of a round and Final Jeopardy!:** each appears on every phone, including the reveal of each response and wager.
+
+The host opens every clue by default. Turn on **Let the player in control pick** and that player taps the next clue on their phone; the host can still open any clue, and opens the first clue of each round. The audience board still works if someone opens it. These behaviors apply only to phones-only rooms; a TV room keeps the full-screen buzzer.
 
 ## Play a round
 
@@ -83,6 +94,8 @@ Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite dev server (use 
 2. For a six-player race, choose **Add 3 bots**, then **All bots**. Pick a regular clue and select **Open buzzers**. The host judges the winner; a miss lets the other bots try. Use **All manual** or each seat's **Bot** switch to take over.
 3. Open a seat's settings to change reaction time, upload delay, wager percentage and Final accuracy. The two times on a bot are reaction + delay. Delay applies to manual buzzes too, after the real clock-synced timestamp is recorded. It simulates outgoing buzz latency only. The server compares timestamps within its 50 ms window.
 4. For a Daily Double, select the player and choose **Continue**. A bot submits its own wager, using the configured percentage of the maximum (at least $5). Show the clue and judge the answer as host. In Final, bots wager the same percentage of their available score and submit responses automatically.
+
+**Phones-only rehearsal:** The **Room** card has **Phones only** and **Player in control picks** switches, the same settings as the host's Game menu, and **Phone width** (Fit, 390, 320) to set how wide each seat is, so you can check a small phone without one. Every seat then shows what a real phone shows: the board, the clue with its small buzzer and the correct response. The audience board is optional in this mode. You open the first clue of each round from the host; with **Player in control picks** on, a bot that has control then picks its own clue once the response card is gone, and you can pick from a human seat.
 
 **Phones:** Select **Join by phone** and scan the QR code on the same trusted Wi-Fi, or enter the lab host's four-digit code on home.
 

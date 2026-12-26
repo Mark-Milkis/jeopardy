@@ -24,9 +24,12 @@ The server maintains game state in memory and broadcasts updates to all connecte
 
 #### Client → Server (Emit)
 
+- `game:create` - Create a room: `emit('game:create', { settings }?, ack)`. `settings` is optional and may hold `phonesOnly` and `playerPicks` (booleans); a bare `emit('game:create', ack)` still makes a TV room.
+
 **Player Actions:**
 - `game:join` - Join a game room (with optional playerName)
 - `player:buzz` - Player attempts to buzz in
+- `player:pickClue` - `{ gameId, clueId }`, optional ack. Open the next clue from a phone. Accepted only in a phones-only room with `playerPicks` on, while the board shows, from the connected device of the player in control (`controlPlayerId`), for a clue still on the board. It does exactly what `host:openClue` does. Anything else replies `{ ok: false, reason }` and emits `game:denied` to the sender.
 - `player:submitWager` - Submit a Final Jeopardy wager
 - `player:submitDailyDoubleWager` - `{ gameId, playerId, amount }`, optional ack. Send on the selected player's active socket in this room, not the host's or a previous connection. Accepted only in `DAILY_DOUBLE` before the clue is shown; `amount` is a whole number from $5 to the larger of the player's score and $1,000 ($2,000 in Double Jeopardy!). Stored as `dailyDoubleSubmittedWager` until the host shows the clue. Rejections reply `{ ok: false, reason, min, max }` and emit `player:dailyDoubleWagerRejected`.
 - `player:submitFinalAnswer` - Submit Final Jeopardy answer
@@ -47,16 +50,17 @@ The server maintains game state in memory and broadcasts updates to all connecte
 - `host:continueFromRoundEnd` - Back to board: from the round-end screen only, reopen the current round's board (played clues stay played)
 - `host:setFinalRevealPhase` - Enter Final Jeopardy reveal mode
 - `host:revealPlayerFinal` - Feature a player during Final reveal
-- `host:updateSettings` - Update game configuration
+- `host:updateSettings` - Update game configuration. Switches: `locked`, `showScoresOnBoard`, `showControl`, `phonesOnly`, `playerPicks`. Turning `phonesOnly` off also clears any response reveal still on screen
 - `host:resetGame` - Reset entire game state (`keepPlayers` keeps everyone with $0); also drops a loaded game
 
 #### Server → Client (Listen)
 
-- `gameState:update` - Complete game state broadcast (sent to all clients in room)
+- `gameState:update` - Complete game state broadcast. The host receives everything. Everyone else receives the trimmed state described under *What players are sent*
 - `player:joined` - Confirmation of player joining with assigned ID
 - `player:earlyBuzz` - Notification of early buzz penalty
 - `player:lockedOut` - Notification of lockout status
 - `player:dailyDoubleWagerRejected` - `{ reason, min, max }` when a Daily Double wager is refused
+- `game:denied` - `{ reason }` when the server refuses an action from that device, such as a pick from the wrong player
 
 ### Game State Structure
 
@@ -74,8 +78,34 @@ The server maintains game state in memory and broadcasts updates to all connecte
   earlyBuzzPenaltyDuration: number
   dailyDoublePlayerId: string | null
   dailyDoubleWager: number | null
+  phonesOnly: boolean          // no shared board: phones show the board, the clue and the results
+  playerPicks: boolean         // phones-only rooms: the player in control taps the next clue
+  lastReveal: Reveal | null    // phones-only rooms: the response just given, for a few seconds
+}
+
+// Set when a clue closes in a phones-only room, cleared by the server after REVEAL_MS (6 s) or at the next clue.
+// `playerId` is who answered: the player judged correct, or the Daily Double player either way. null when nobody got it.
+type Reveal = {
+  clueId: string
+  answer: string
+  until: number
+  playerId: string | null
+  correct: boolean | null
+  amount: number
+  dailyDouble?: true
 }
 ```
+
+### What players are sent
+
+The host's sockets get the whole state. Every other socket in the room (players and the audience board) gets `publicState`, in `server/sockets/rooms.js`:
+
+- A clue is reduced to `{ id, categoryId, value, isCompleted }`. Its `question` and `media` are added only while it is the open clue, and a Daily Double's only after the host has shown it, once the wager is set.
+- `isDailyDouble` is sent only for the open clue, so the board does not reveal where the Daily Doubles are.
+- `answer` and `tripleStumper` are never sent. The Final Jeopardy! response is not sent either: phones show what each player wrote, not the correct response.
+- Players' socket IDs are removed.
+
+This applies to every room, TV or phones-only. A player's phone sees a clue only while it is being read.
 
 ## Frontend Integration
 

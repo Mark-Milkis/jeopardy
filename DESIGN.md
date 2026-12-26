@@ -196,6 +196,8 @@ A single blue ramp, one gold, three signal colours and a paper pair. Gold is nev
 - **Label** (Barlow Condensed 700, 0.9375rem, tracking 0.08em, uppercase): field labels, table heads, badges.
 - **Body** (Barlow 400/500, 1 to 1.125rem, line-height 1.5 to 1.65, 68ch max): everything else.
 - **Caption** (Barlow, 0.8125 to 0.9375rem): helper text. Nothing below 13px.
+- **Board category, phone** (Anton, 10 to 16px, uppercase, line-height 1.1): the one place type goes below the floors above. Six columns at 320px leave a header cell of about 50px, so the name is fitted with real text measurement (`fitHeader()` in `client/src/utils/phone.ts`): whole words down to 10px, and only a word that cannot fit even then breaks across lines, into as few as it can. It is a label, never the only way to read the name: tapping the header opens the full name at reading size.
+- **Clue, phone** (Bitter 700, 16 to 40px, line-height 1.3, uppercase): `fitClue()` measures the clue and takes the largest size that fits the card after the media. At 16px it stops shrinking and the card scrolls.
 
 ### Named Rules
 **The Frame Rule.** On the TV every size is a container-query unit of the 16:9 frame (`cqh`, `cqw`). Padding must not sit on the element that is the query container, or the units shrink; put it on an inner element.
@@ -278,6 +280,18 @@ A progress row of four named steps and, per step, one list or one card and one p
 ### Player buzzer (signature)
 The pad is the whole screen. Six states, each a word, an icon and a colour: closed, armed (pulsing ring), buzz sent, first in, too slow, early penalty.
 
+### Phones-only rooms (signature)
+A room can drop the shared board: the host picks "Play with a TV" or "Phones only" when hosting and can switch in the Game menu. In a phones-only room the player's phone is a named size container (`phone`), so a real phone, a phone on its side and the multiplayer lab's seats lay out from their own size, and the column is centred at 42rem on a tablet. The pieces are in `components/jeopardy/phone.tsx` and the stages in `components/PhoneGame.tsx`; the TV room keeps the full-screen pad above.
+
+- **Pick.** The real board, six columns by five rows at any width, fills the space under a "Host picks" or "{Name}'s pick" bar. The bar turns gold, and the tiles gain a gold edge, on the phone of the player who may tap. Tile values are Anton in `6cqw`. Under it, when the host shows scores, a strip of the leaders and an "All N" button for the full ranking in a sheet.
+- **Clue.** The clue is the hero: category and value, then the text in the clue face, then its media. Images show inline, audio and video wait for a tap on each phone. A 56px status bar of fixed height says what is happening (host reading, buzzers open, who missed, who is answering), then a compact 64px pad. The clue stays on screen when the buzzers open and while someone answers; the card never resizes, so the pad never moves. On a phone on its side the pad moves to a column beside the clue.
+- **Response.** For six seconds after each clue every phone shows who got it (or "Nobody got it"), the amount and the correct response in gold, with the standings strip when scores are on. The player who picks next gets a "Show board" button. The server ends the card, so every phone drops it together.
+- **Daily Double, round break, Final.** The sunburst Daily Double card names the player wagering, then the clue shows with "Only {Name} answers this one." The round break shows the standings, or only the player's own score and rank when scores are off. The Final reveal shows one player's response, wager, verdict and new total at a time.
+
+Every state keeps its word, icon and colour pairing, and the player's own score is always in the header.
+
+**The Phone Pad Rule.** In a phones-only room the buzzer is 64px tall with a one-line hint, so the clue can stay readable above it. Never shrink the pad below 44px of touch height.
+
 ## Any number of players
 
 The app has no player limit. Every place a player appears has a rule that holds from 3 players to well past 12, so no screen can overflow, truncate a name to nothing or grow unbounded. The app was driven through a full game at 3 players, at 12 players with long names, and joined by 30 players.
@@ -297,10 +311,12 @@ The app has no player limit. Every place a player appears has a rule that holds 
 
 ## Board settings
 
-Two settings the host controls from the Game menu (the hamburger in the host bar). They change what the TV shows and nothing about how the game is played.
+Settings the host controls from the Game menu (the hamburger in the host bar). They change what the TV and the phones show and nothing about how the game is played.
 
-- **Show scores on board** (off by default). Off: the board is the board, and clues, standings between rounds and the final reveal are the only places scores are named. On: the score strip described above sits under the board, during clues the answering player's tile turns gold and players who already missed are dimmed, and round-end shows full standings instead of a break card.
-- **Show who's in control** (on by default). A thin bar under the board names the player who picks next. It never shows a score. "In control" is the last player to answer correctly; a Daily Double player keeps control. The server now tracks it as `controlPlayerId`, with `missedPlayerIds` (who already answered the open clue) alongside it.
+- **How you play** (chosen when hosting, switchable here at any time). "Play with a TV" is the default. "Phones only" removes the need for a shared board: every phone shows the board, the clue and the response. The audience board still works if someone opens it. Switching mid-game keeps the game; switching back to TV clears a response card that was on screen.
+- **Let the player in control pick** (phones-only rooms, off by default). The player in control taps the next clue on their phone. The host can still open any clue, and always opens the first clue of a round. Only the player in control, while the board shows, can pick; the server refuses everyone else.
+- **Show scores on board** (off by default; "Show scores on phones" in a phones-only room). Off: the board is the board, and clues, standings between rounds and the final reveal are the only places scores are named. On: the score strip described above sits under the board, during clues the answering player's tile turns gold and players who already missed are dimmed, and round-end shows full standings instead of a break card. On phones the strip lists the leaders with an "All N" button; a player's own score is in the header whatever the setting.
+- **Show who's in control** (on by default). A thin bar under the board names the player who picks next. It never shows a score. "In control" is the last player to answer correctly; a Daily Double player keeps control. The server now tracks it as `controlPlayerId`, with `missedPlayerIds` (who already answered the open clue) alongside it. In a phones-only room where players pick, the bar is always shown, since it says who may tap.
 
 Game over always shows the standings, whatever the setting.
 
@@ -372,6 +388,8 @@ Candidates compared in a rendered specimen before choosing: Anton, League Gothic
 8. "Back to board" on the round-end screen uses `host:continueFromRoundEnd`, which now only acts from the round-end screen and reopens the same round with its played clues and control intact. Useful after "End round early".
 9. `host:loadGame` replaces the old reset-then-start sequence. The server keeps all three rounds of a library game and reports `loadedGame` `{ id, title, rounds }`, so a host refresh still starts the game's own Double Jeopardy! and Final Jeopardy!. Loading is a new game in the same room: players stay, scores go to $0, and the host sees "Loaded {title}. 3 players stay in, with scores reset to $0." The round-end button names the next round the game has and reads "End the game" when none is left.
 10. Season lists always show a Status column: "Complete" or "N clues missing" (of 61). J-Archive's season page has no completeness marker, so `GET /api/games/:id/status` checks each game page. The list asks only for rows on screen, two at a time, and skips rows scrolled away before their turn; the server fetches one game at a time about 1.2 s apart, refuses with 429 when 40 are waiting, and remembers results in `.data/game-status.json` (incomplete games are rechecked after a week). Opening a preview records the status too. Custom games are counted from their files.
+11. Phones-only rooms: `phonesOnly` and `playerPicks` (both default false; `game:create` accepts them as `{ settings }`, `host:updateSettings` switches them, and `host:resetGame` and `host:loadGame` keep them), `player:pickClue` (the player in control opens a clue; refused otherwise with `game:denied`) and `lastReveal` `{ clueId, answer, until, playerId, correct, amount, dailyDouble? }`, set when a clue closes and cleared by the server after six seconds.
+12. Non-host payloads are trimmed in every room, TV or phones-only (`publicState` in `server/sockets/rooms.js`). A clue reaches players and the board as `{ id, categoryId, value, isCompleted }`; its text and media arrive only while it is the open clue (a Daily Double's only once the host shows it), and `isDailyDouble` only for the open clue. The host still receives everything. Before this, a player could read every unplayed clue and find the Daily Doubles from the socket payload.
 
 **Screens**
 Audience board and clues (`BoardView`, `components/jeopardy/board.tsx`), host (`HostView`, `components/host/`), player (`PlayerView`, `components/jeopardy/buzzer.tsx`), home, seasons, season detail, game preview dialog, editor and multiplayer lab are all on the system. Shared selectors are in `client/src/utils/game.ts` and the layout hooks in `client/src/hooks/useMedia.ts`.
@@ -382,6 +400,9 @@ Each screen was driven at 3 and at 12 players, scores on and off, at 390px, 768p
 
 ## Limitations
 
+- Phones-only rooms were driven in Chrome through the multiplayer lab and real player pages at 320, 390, 360 and tablet widths (and on its side at 844x390), with 3 and 12 players. Real phones (iOS Safari, Android Chrome), audio autoplay rules and haptics were not exercised. The category header's 10px floor is a deliberate trade-off, not a measured one for every language.
+- In phones-only rooms the first clue of every round is opened by the host: control resets at the start of a round, and only the player in control can pick.
+- The Final Jeopardy correct response is never sent to phones (the server sends it only to hosts), so the phone reveal shows what each player wrote, their wager and the verdict, like the TV. Other players' Final wagers and responses, and `dailyDoubleSubmittedWager`, are still part of the state every player receives.
 - Verified in Chrome only (headless Chrome at 390, 768, 1024, 1280, 1440 and 1920 wide). Safari, Firefox and real phones are untested; container-query units need a current browser (Safari 16+, Chrome 105+).
 - Players in the verification runs were real browser pages for the host, the board and one player, and socket.io clients for the rest. Real buzzer latency across a network, wake lock and haptics on a phone were not exercised.
 - The audience board shows the player's Final Jeopardy response and, after judging, the verdict and score. Only the host receives the clue's correct answer.

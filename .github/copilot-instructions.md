@@ -6,7 +6,6 @@
 - **Frontend**: React 18 + TypeScript + Vite (`client/src/`) with four distinct interfaces
 - **Data Sources**: Scrapes games from J! Archive via Cheerio; stores custom games in `/games` directory as JSON
 - **Current Branch**: `feature/v2-overhaul` - modernizing legacy AngularJS frontend to React/TypeScript
-- **Legacy Code**: Original AngularJS app archived in `/legacy-angular/` (reference only)
 
 ## Architecture
 
@@ -69,12 +68,6 @@ Located in `client/src/`:
 - **Clue Value Handling**: J and DJ have fixed clue values; Daily Doubles/Final are custom wager amounts
 - **Player Control**: Tracks who can pick next clue (control pin), passes to correct answerer
 - **Score Management**: Context methods `handleJudgment(correct)`, `updateScore(playerId, delta)`
-
-### Legacy Code Coexistence
-- Legacy code kept for reference only (see `/legacy-angular/README.md`)
-- New React code is the active codebase in `client/src/`
-- Backend `app.js` maintains legacy routes for backwards compatibility
-- Legacy socket handler at `legacy-angular/socket.js.deprecated` (replaced by `server/sockets/gameSocket.js`)
 
 ### Data Models (from `types.ts`)
 **Critical**: Frontend types in `client/src/types.ts` MUST match backend enums in `server/sockets/gameSocket.js`

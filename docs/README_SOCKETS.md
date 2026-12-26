@@ -42,6 +42,8 @@ The server maintains game state in memory and broadcasts updates to all connecte
 - `host:setDailyDoubleConfig` - Set Daily Double player and wager
 - `host:resolveDailyDouble` - Resolve Daily Double outcome
 - `host:startRound` - Start new round with categories
+- `host:endRound` - End the current round and show the round-end screen
+- `host:continueFromRoundEnd` - Back to board: from the round-end screen only, reopen the current round's board (played clues stay played)
 - `host:setFinalRevealPhase` - Enter Final Jeopardy reveal mode
 - `host:revealPlayerFinal` - Feature a player during Final reveal
 - `host:updateSettings` - Update game configuration

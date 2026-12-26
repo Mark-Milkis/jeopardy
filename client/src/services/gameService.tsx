@@ -39,7 +39,8 @@ interface GameContextType {
   loadCategories: (categories: Category[]) => void;
   loadGameFromApi: (gameId: string) => Promise<void>;
   endRound: () => void;
-  continueFromRoundEnd: () => void;
+  continueFromRoundEnd: () => void; // Start the next round
+  backToBoardFromRoundEnd: () => void; // Reopen the current round's board
   endGame: () => void;
   // Player Management
   removePlayer: (playerId: string) => void;
@@ -547,6 +548,11 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     }
   }, [currentGameId, gameState.round, startDoubleJeopardy, startFinalJeopardy]);
 
+  const backToBoardFromRoundEnd = useCallback(() => {
+    if (!socketRef.current) return;
+    socketRef.current.emit('host:continueFromRoundEnd', { gameId: currentGameId });
+  }, [currentGameId]);
+
   const endGame = useCallback(() => {
     if (!socketRef.current) return;
     socketRef.current.emit('host:endGame', { gameId: currentGameId });
@@ -619,6 +625,7 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
       loadGameFromApi,
       endRound,
       continueFromRoundEnd,
+      backToBoardFromRoundEnd,
       endGame,
       removePlayer,
       renamePlayer,

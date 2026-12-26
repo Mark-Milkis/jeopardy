@@ -823,11 +823,19 @@ module.exports = function(io) {
       broadcastGameState(io, gameId);
     });
     
+    // Back to board: reopen the current round from the round-end screen (for example after "End round early").
+    // Clues already played stay played and control is unchanged.
     socket.on('host:continueFromRoundEnd', ({ gameId }) => {
       const game = getGame(gameId);
-      // Return to board view to start next round or continue current round
+      if (game.phase !== GamePhase.ROUND_END) return;
       game.phase = GamePhase.BOARD;
-      console.log(`Continuing from round end for game ${gameId}`);
+      game.activeClueId = null;
+      game.buzzersOpen = false;
+      game.activePlayerId = null;
+      game.players.forEach(p => {
+        p.buzzerStatus = BuzzerStatus.IDLE;
+      });
+      console.log(`Back to the board from round end for game ${gameId}`);
       broadcastGameState(io, gameId);
     });
 

@@ -467,8 +467,9 @@ export function StandingsList({ players, limit, cols = 1 }: { players: Player[];
 type Slot = 'all' | 'main' | 'side';
 
 export function RoundEndView({ onScores, slot = 'all' }: { onScores?: () => void; slot?: Slot }) {
-  const { gameState: g, continueFromRoundEnd } = useGame();
+  const { gameState: g, continueFromRoundEnd, backToBoardFromRoundEnd } = useGame();
   const next = g.round === 'JEOPARDY' ? 'Double Jeopardy!' : 'Final Jeopardy!';
+  const left = cluesLeft(g);
   const info = (
     <div>
       <h2 className="font-display text-3xl uppercase leading-none text-gold-bright text-shadow-hard">End of {roundName(g.round)}</h2>
@@ -498,9 +499,12 @@ export function RoundEndView({ onScores, slot = 'all' }: { onScores?: () => void
           </>
         )}
       </Body>
-      <ActionBar>
+      <ActionBar note={left > 0 ? `${left} ${left === 1 ? 'clue is' : 'clues are'} still on the board. Go back to play ${left === 1 ? 'it' : 'them'}.` : undefined}>
         <Button size="xl" className="w-full" onClick={continueFromRoundEnd}>
           Start {next}
+        </Button>
+        <Button variant="outline" className="w-full" onClick={backToBoardFromRoundEnd}>
+          Back to board
         </Button>
       </ActionBar>
     </>

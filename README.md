@@ -15,6 +15,7 @@ The app has been modernized with a new React frontend and real-time Socket.IO ba
 **Quick Start (v2):**
 ```bash
 # Backend (from project root)
+npm ci
 npm start
 
 # Frontend (in new terminal)
@@ -22,6 +23,17 @@ cd client/src
 npm install
 npm run dev
 ```
+
+### Rehearse a multiplayer game
+
+Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite server (use the port Vite prints). The lab is **development only**. It opens a separate game room with a host, an audience board and three independently connected player screens. Unlike ordinary player tabs, they don't share a player ID. Refreshing the lab restores the seats in that tab; restarting the backend clears the game.
+
+1. In **Host**, start a sample round or load a game. Loading keeps the players and resets their scores to $0. Add named players with **Add player** or remove a seat with its **X**. Use the player screens to buzz, wager and answer, just as on separate phones.
+2. For a six-player race, choose **Add 3 bots**, then **All bots**. Pick a regular clue and select **Open buzzers**. The host judges the winner; a miss lets the other bots try. Use **All manual** or each seat's **Bot** switch to take over.
+3. Open a seat's settings to change reaction time, upload delay, wager percentage and Final accuracy. The two times on a bot are reaction + delay. Delay applies to manual buzzes too, after the real clock-synced timestamp is recorded. It simulates outgoing buzz latency only. The server compares timestamps within its 50 ms window.
+4. For a Daily Double, select the player and choose **Continue**. A bot submits its own wager, using the configured percentage of the maximum (at least $5). Show the clue and judge the answer as host. In Final, bots wager the same percentage of their available score and submit responses automatically.
+
+**Phones:** After loading a game, select **Join by phone** and paste Vite's `Network` URL if prompted. Scan the locally generated QR code on the same trusted Wi-Fi. Use the lab link, not `/#/play`, which joins the normal game. The dev server proxies Socket.IO to the backend (default port 3000). Don't expose the unauthenticated dev server to the internet.
 
 **Docker Quick Start:**
 ```bash

@@ -22,7 +22,8 @@ npm run dev
 | Host View | http://localhost:5173/#/host | Game control panel |
 | Player View | http://localhost:5173/#/play | Buzzer interface |
 | Board View | http://localhost:5173/#/board | Display board |
-| Dev View | http://localhost:5173/#/dev | All-in-one testing |
+| Dev View | http://localhost:5173/#/dev | Host and one player |
+| Multiplayer lab | http://localhost:5173/#/lab | [Rehearse with multiple players and bots](../README.md#rehearse-a-multiplayer-game) (dev only) |
 
 ## 📡 Socket.IO Events
 

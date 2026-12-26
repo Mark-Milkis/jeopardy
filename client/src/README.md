@@ -27,7 +27,8 @@ Modern React + TypeScript frontend for Jeopardy Pro with real-time Socket.IO int
 - **`/#/board`** - Game board display (for projection/TV)
 - **`/#/play`** - Player buzzer interface
 - **`/#/host`** - Host control panel
-- **`/#/dev`** - Developer view (all interfaces in one window)
+- **`/#/dev`** - Host and one player in the regular game
+- **`/#/lab`** - [Multiplayer lab](../../README.md#rehearse-a-multiplayer-game) with isolated player sessions, bots, host and audience board (Vite development only)
 
 ## Socket.IO Integration
 

@@ -97,7 +97,19 @@ const STORAGE_KEYS = {
   GAME_ID: 'jeopardy_game_id'
 };
 
-export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
+type GameProviderProps = PropsWithChildren<{
+  roomId?: string;
+  seat?: string;
+  scheduleBuzz?: (send: () => void) => void;
+}>;
+
+export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }: GameProviderProps) => {
+  // Rehearsal clients share an origin, but never a player session or the regular game's keys.
+  const storage = roomId ? sessionStorage : localStorage;
+  const prefix = roomId ? `${roomId}:${seat}:` : '';
+  const playerIdKey = prefix + STORAGE_KEYS.PLAYER_ID;
+  const playerNameKey = prefix + STORAGE_KEYS.PLAYER_NAME;
+  const defaultRoom = roomId ?? 'default';
   const socketRef = useRef<Socket | null>(null);
 
   // Clock synchronisation — keeps an estimate of (serverTime - clientTime) so
@@ -138,12 +150,10 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     }
   };
   const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(() => {
-    // Try to restore player ID from localStorage on mount
-    return localStorage.getItem(STORAGE_KEYS.PLAYER_ID) || null;
+    return storage.getItem(playerIdKey);
   });
   const [currentGameId, setCurrentGameId] = useState(() => {
-    // Try to restore game ID from localStorage on mount
-    return localStorage.getItem(STORAGE_KEYS.GAME_ID) || 'default';
+    return roomId ?? (storage.getItem(STORAGE_KEYS.GAME_ID) || 'default');
   });
 
   // Initialize Socket.IO connection
@@ -153,7 +163,7 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     // Use environment variable if set, otherwise use current origin (works for production)
     // For dev, falls back to localhost:3000
     const envSocketUrl = import.meta.env.VITE_SOCKET_URL;
-    const socketUrl = envSocketUrl || 
+    const socketUrl = roomId ? window.location.origin : envSocketUrl ||
       (import.meta.env.DEV ? 'http://localhost:3000' : window.location.origin);
     console.log('[GameProvider] Socket URL:', socketUrl);
     console.log('[GameProvider] Environment:', import.meta.env);
@@ -161,6 +171,7 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     
     const socket = io(socketUrl, {
       transports: ['websocket', 'polling'],
+      forceNew: !!roomId,
     });
     
     socketRef.current = socket;
@@ -204,9 +215,9 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
       syncClock().catch(() => {});
 
       // Try to reconnect to existing session if available
-      const storedPlayerId = localStorage.getItem(STORAGE_KEYS.PLAYER_ID);
-      const storedPlayerName = localStorage.getItem(STORAGE_KEYS.PLAYER_NAME);
-      const storedGameId = localStorage.getItem(STORAGE_KEYS.GAME_ID) || 'default';
+      const storedPlayerId = storage.getItem(playerIdKey);
+      const storedPlayerName = storage.getItem(playerNameKey);
+      const storedGameId = roomId ?? (storage.getItem(STORAGE_KEYS.GAME_ID) || 'default');
 
       if (storedPlayerId && storedPlayerName) {
         console.log('[Socket] Attempting to reconnect as player:', storedPlayerName, storedPlayerId);
@@ -231,38 +242,33 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
       console.error('[Socket] Connection error:', error);
     });
 
-    // Listen for game state updates from server
+    const clearPlayer = () => {
+      storage.removeItem(playerIdKey);
+      storage.removeItem(playerNameKey);
+      setCurrentPlayerId(null);
+    };
+
     socket.on('gameState:update', (newGameState: GameState) => {
       console.log('Received game state update:', newGameState);
+      // The host can remove a lab seat's player without disconnecting its socket.
+      const id = roomId && storage.getItem(playerIdKey);
+      if (id && !newGameState.players.some(p => p.id === id)) clearPlayer();
       setGameState(newGameState);
     });
 
-    // Player joined confirmation
-    socket.on('player:joined', ({ playerId, player }) => {
-      console.log('Player joined:', player);
+    const rememberPlayer = ({ playerId, player }: { playerId: string; player: Player }) => {
       setCurrentPlayerId(playerId);
-      setNotice(null);
-      // Store player session in localStorage
-      localStorage.setItem(STORAGE_KEYS.PLAYER_ID, playerId);
-      localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, player.name);
-    });
-    
-    // Player reconnected confirmation
-    socket.on('player:reconnected', ({ playerId, player }) => {
-      console.log('Player reconnected:', player);
-      setCurrentPlayerId(playerId);
-      // Refresh localStorage (in case name changed)
-      localStorage.setItem(STORAGE_KEYS.PLAYER_ID, playerId);
-      localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, player.name);
-    });
+      storage.setItem(playerIdKey, playerId);
+      storage.setItem(playerNameKey, player.name);
+    };
+    socket.on('player:joined', dismissNotice);
+    socket.on('player:joined', rememberPlayer);
+    socket.on('player:reconnected', rememberPlayer);
     
     // Handle reconnection failure
     socket.on('player:reconnectFailed', ({ reason }) => {
       console.warn('Reconnection failed:', reason);
-      // Clear invalid session data
-      localStorage.removeItem(STORAGE_KEYS.PLAYER_ID);
-      localStorage.removeItem(STORAGE_KEYS.PLAYER_NAME);
-      setCurrentPlayerId(null);
+      clearPlayer();
     });
 
     // Early buzz penalty notification
@@ -306,14 +312,15 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
 
     return () => {
       clearInterval(resyncInterval);
+      window.clearTimeout(noticeTimerRef.current);
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [roomId, storage, playerIdKey, playerNameKey, dismissNotice]);
 
   // --- Player Actions ---
 
-  const joinGame = useCallback((name: string, gameId: string = 'default') => {
+  const joinGame = useCallback((name: string, gameId: string = defaultRoom) => {
     console.log('joinGame called:', name, gameId, 'socket?', !!socketRef.current);
     if (!socketRef.current) {
       console.error('Socket not connected!');
@@ -321,9 +328,9 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     }
     
     setCurrentGameId(gameId);
-    localStorage.setItem(STORAGE_KEYS.GAME_ID, gameId);
+    if (!roomId) storage.setItem(STORAGE_KEYS.GAME_ID, gameId);
     socketRef.current.emit('game:join', { gameId, playerName: name });
-  }, []);
+  }, [defaultRoom, roomId, storage]);
 
   const buzz = useCallback((playerId: string) => {
     console.log('buzz called:', playerId, 'socket?', !!socketRef.current);
@@ -334,8 +341,10 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     const buzzTimestamp = syncCompleteRef.current
       ? Date.now() + clockOffsetRef.current
       : undefined;
-    socketRef.current.emit('player:buzz', { gameId: currentGameId, playerId, buzzTimestamp });
-  }, [currentGameId]);
+    const send = () => socketRef.current?.emit('player:buzz', { gameId: currentGameId, playerId, buzzTimestamp });
+    if (scheduleBuzz) scheduleBuzz(send);
+    else send();
+  }, [currentGameId, scheduleBuzz]);
 
   const submitWager = useCallback((playerId: string, amount: number) => {
     if (!socketRef.current) return;
@@ -516,7 +525,7 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
 
   // --- Player Management Actions ---
   
-  const rejoinAs = useCallback((playerId: string, gameId: string = 'default') => {
+  const rejoinAs = useCallback((playerId: string, gameId: string = defaultRoom) => {
     console.log('rejoinAs called:', playerId, gameId, 'socket?', !!socketRef.current);
     if (!socketRef.current) {
       console.error('Socket not connected!');
@@ -524,9 +533,9 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     }
     
     setCurrentGameId(gameId);
-    localStorage.setItem(STORAGE_KEYS.GAME_ID, gameId);
+    if (!roomId) storage.setItem(STORAGE_KEYS.GAME_ID, gameId);
     socketRef.current.emit('player:rejoinAs', { gameId, playerId });
-  }, []);
+  }, [defaultRoom, roomId, storage]);
   
   const removePlayer = useCallback((playerId: string) => {
     console.log('removePlayer called:', playerId, 'socket?', !!socketRef.current);

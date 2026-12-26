@@ -1,6 +1,6 @@
 import React from 'react';
-import { HashRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { ClipboardListIcon, LibraryIcon, SmartphoneIcon, TvIcon, WrenchIcon } from 'lucide-react';
+import { HashRouter, Routes, Route, Link, Outlet, useLocation } from 'react-router-dom';
+import { ClipboardListIcon, FlaskConicalIcon, LibraryIcon, SmartphoneIcon, TvIcon, WrenchIcon } from 'lucide-react';
 import { GameProvider } from './services/gameService';
 import BoardView from './components/BoardView';
 import PlayerView from './components/PlayerView';
@@ -10,12 +10,18 @@ import SeasonsView from './components/SeasonsView';
 import SeasonDetailView from './components/SeasonDetailView';
 import EditorView from './components/EditorView';
 
+const TestLab = import.meta.env.DEV ? React.lazy(() => import('./lab/TestLab')) : null;
+const room = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('lab') : null;
+const labRoom = room && /^lab-[a-f0-9]{12}$/.test(room) ? room : undefined;
+const labSeat = labRoom ? window.location.hash : undefined;
+
 const DESTINATIONS = [
   { to: '/host', title: 'Host', text: 'Run the game: pick clues, open the buzzers, judge.', Icon: ClipboardListIcon },
   { to: '/board', title: 'Audience board', text: 'The TV view. Put it on the big screen.', Icon: TvIcon },
   { to: '/play', title: 'Player', text: 'A phone buzzer. Open it on each player’s device.', Icon: SmartphoneIcon },
   { to: '/seasons', title: 'Browse games', text: 'Pick a season or your own games to load.', Icon: LibraryIcon },
   { to: '/dev', title: 'Dev console', text: 'Host and one player side by side, for testing.', Icon: WrenchIcon },
+  ...(TestLab && !labRoom ? [{ to: '/lab', title: 'Multiplayer lab', text: 'Rehearse with a host, a board and multiple players or bots.', Icon: FlaskConicalIcon }] : []),
 ];
 
 const Navigation = () => {
@@ -50,9 +56,12 @@ const Navigation = () => {
 
 const App: React.FC = () => {
   return (
-    <GameProvider>
-      <HashRouter>
-        <Routes>
+    <HashRouter>
+      <Routes>
+        {TestLab && !labRoom && (
+          <Route path="/lab" element={<React.Suspense fallback={<p role="status">Opening the lab…</p>}><TestLab /></React.Suspense>} />
+        )}
+        <Route element={<GameProvider roomId={labRoom} seat={labSeat}><Outlet /></GameProvider>}>
           <Route path="/" element={<Navigation />} />
           <Route path="/board" element={<BoardView />} />
           <Route path="/play" element={<PlayerView />} />
@@ -62,9 +71,9 @@ const App: React.FC = () => {
           <Route path="/seasons/:seasonId" element={<SeasonDetailView />} />
           <Route path="/editor" element={<EditorView />} />
           <Route path="/editor/:id" element={<EditorView />} />
-        </Routes>
-      </HashRouter>
-    </GameProvider>
+        </Route>
+      </Routes>
+    </HashRouter>
   );
 };
 

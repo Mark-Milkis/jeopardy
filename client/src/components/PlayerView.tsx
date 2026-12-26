@@ -123,7 +123,8 @@ function WagerForm({
 function FinalView({ me }: { me: Player }) {
   const { gameState: g, submitWager, submitFinalAnswer } = useGame();
   const fj = finalClue(g);
-  const [answer, setAnswer] = useState(me.finalAnswer ?? '');
+  const [draft, setDraft] = useState<string>();
+  const answer = draft ?? me.finalAnswer ?? '';
   const uid = React.useId();
   const max = maxFinalWager(me);
   const category = fj?.category.title ?? 'Final Jeopardy';
@@ -165,7 +166,7 @@ function FinalView({ me }: { me: Player }) {
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={`${uid}-answer`}>Your response</Label>
-        <Textarea id={`${uid}-answer`} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Who is…" className="min-h-24 text-lg" />
+        <Textarea id={`${uid}-answer`} value={answer} onChange={(e) => setDraft(e.target.value)} placeholder="Who is…" className="min-h-24 text-lg" />
         <p className="min-h-5 text-[0.9375rem] text-muted-foreground">{hasAnswer(me) ? 'Locked in. You can change it until the host reveals answers.' : `Wager ${usd(me.wager ?? 0)}.`}</p>
       </div>
       <Button size="lg" type="submit" disabled={!answer.trim()} className="mt-auto">

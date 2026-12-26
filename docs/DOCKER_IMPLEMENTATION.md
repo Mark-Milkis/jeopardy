@@ -102,7 +102,7 @@
 
 | Feature | Old Dockerfile | New Dockerfile |
 |---------|---------------|----------------|
-| **Base Image** | node:22-slim | node:18-alpine |
+| **Base Image** | node:22-slim | node:22-alpine |
 | **Build Type** | Single-stage | Multi-stage |
 | **Image Size** | ~450MB | ~150MB |
 | **Frontend Build** | ❌ Not included | ✅ Built in container |
@@ -224,7 +224,7 @@ The new Dockerfile is fully integrated with:
 
 3. **Port Mapping**: Default port is 3000. Map to different host port if needed: `-p 8080:3000`
 
-4. **Node Version**: Using Node 18 LTS (Alpine). Vite requires Node 18+.
+4. **Node Version**: Both stages use Node 22 Alpine. The client build requires Node 22.12 or later on this line.
 
 5. **Non-Root User**: Container runs as `nodejs:1001`. Ensure mounted volumes have proper permissions.
 

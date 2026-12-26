@@ -8,7 +8,7 @@ Modern React + TypeScript frontend for Jeopardy Pro with real-time Socket.IO int
 
 ## Quick Start
 
-**Prerequisites:** Node.js 18+, Backend server running on port 3000
+**Prerequisites:** Node.js 22.12 or later, backend server running on port 3000
 
 1. Install dependencies:
    ```bash

@@ -15,11 +15,13 @@ jeopardy/
 │   ├── routes/                     # API routes & handlers
 │   │   ├── api.js                  # J! Archive scraping API
 │   │   ├── proxy.js                # Media proxy
+│   │   ├── media.test.js           # Archive parser and proxy tests
 │   │   └── index.js                # Root route handlers
 │   ├── sockets/                    # Socket.IO handlers
-│   │   └── gameSocket.js           # Real-time game state management
-│   ├── controllers/                # Business logic controllers
-│   └── utils/                      # Shared utilities
+│   │   ├── rooms.js                # Room access, broadcasts and expiry
+│   │   ├── gameSocket.js           # Real-time game state management
+│   │   └── gameSocket.test.js      # Multiplayer regression tests
+│   └── lib/                        # Shared utilities
 │
 ├── client/                         # Frontend code (React/TypeScript)
 │   └── src/
@@ -41,19 +43,9 @@ jeopardy/
 ├── games/                          # Game data (JSON files)
 │   └── 00test.json
 │
-├── public/                         # Static assets
-│   └── socket-test.html            # Socket.IO test page
-│
-├── legacy-angular/                 # ARCHIVED - Reference only
-│   ├── README.md                   # Archive documentation
-│   ├── js/                         # Old Angular code
-│   ├── views/                      # Old Jade templates
-│   ├── css/                        # Old styles
-│   ├── socket.js.deprecated        # Old socket handler
-│   └── routes-index.js.deprecated  # Old route handlers
+├── screens/                        # README screenshots
 │
 └── docs/                           # Documentation
-    ├── README.md                   # Main project README
     ├── README_SOCKETS.md           # Socket.IO documentation
     ├── ARCHITECTURE.md             # System architecture
     ├── QUICK_REFERENCE.md          # Command reference
@@ -136,7 +128,6 @@ jeopardy/
 - **Monorepo structure**: Frontend and backend in one repository
 - **Clear separation**: `server/` vs `client/` directories
 - **Documentation**: Comprehensive docs at root level
-- **Legacy isolation**: Old code in `/legacy-angular/`
 - **Static assets**: Public files in `/public/`
 
 ## Navigation Guide
@@ -190,7 +181,7 @@ npm run dev
 | Type definitions | `/client/src/types.ts` |
 | Static files | `/public/` |
 | Game data | `/games/` |
-| Tests | `/client/src/__tests__/` (future) |
+| Tests | `npm test` from the root runs `server/**/*.test.js` |
 | Docs | Root level `.md` files |
 
 ## Comparison: Before vs After
@@ -216,12 +207,12 @@ jeopardy/
 ├── client/src/       # All frontend code organized
 │   ├── components/   # React components
 │   └── services/     # State management
-└── legacy-angular/   # Old code archived
+└── docs/             # Development and deployment guides
 ```
 
 ## Benefits of Current Structure
 
-1. **Clear separation**: Backend vs Frontend vs Legacy vs Docs
+1. **Clear separation**: Backend vs Frontend vs Docs
 2. **Scalable**: Easy to add new routes, controllers, components
 3. **Maintainable**: Logical organization, easy to find files
 4. **Standard**: Follows Node.js + React best practices

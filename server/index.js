@@ -30,9 +30,6 @@ var io = require('socket.io')(server, {
 
 // all environments
 app.set('port', process.env.PORT || 3000);
-// Views archived - legacy Jade templates in /legacy-angular/views/
-// app.set('views', __dirname + '/views');
-// app.set('view engine', 'jade');
 app.use(logger('dev'));
 app.use(bodyParser.json());
 app.use(methodOverride());
@@ -97,17 +94,13 @@ app.delete('/api/games/:id', api.deleteGame);
 // J-Archive proxy
 app.get('/media/*', require('./routes/proxy'));
 
-// Legacy AngularJS routes (archived - see /legacy-angular/README.md)
-// Kept for reference only, recommend using React frontend at /client/src
+// Fallback when the React build isn't installed in public/
 app.get('/', routes.index);
 app.get('/partials/:name', routes.partials);
 app.get('*', routes.index);
 
 // Socket.io Communication - v2 React Frontend
 require('./sockets/gameSocket')(io);
-
-// Legacy Socket.io handler (deprecated, kept for backwards compatibility)
-// io.sockets.on('connection', require('./routes/socket')(io));
 
 /**
  * Start Server

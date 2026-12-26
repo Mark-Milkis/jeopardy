@@ -31,12 +31,12 @@ docker run -p 3000:3000 -p 5173:5173 jeopardy:dev
 The production `Dockerfile` uses a multi-stage build for optimal image size:
 
 ```
-Stage 1: frontend-builder (node:18-alpine)
+Stage 1: frontend-builder (node:22-alpine)
   ├─ Install client dependencies
   ├─ Build React app with Vite
   └─ Output: dist/ directory
 
-Stage 2: final image (node:18-alpine)
+Stage 2: final image (node:22-alpine)
   ├─ Install backend dependencies
   ├─ Copy backend source
   ├─ Generate version information
@@ -299,7 +299,7 @@ See [.github/workflows/build-dev.yml](.github/workflows/build-dev.yml) and [.git
 ## Image Size
 
 Optimized build sizes:
-- **Production**: ~150MB (Alpine + Node 18 + dependencies + built app)
+- **Production**: Alpine + Node 22 + production dependencies + built app
 - **Development**: ~350MB (includes dev dependencies)
 
 Compare with previous version: ~450MB
@@ -309,14 +309,14 @@ Compare with previous version: ~450MB
 - ✅ Runs as non-root user (`nodejs:1001`)
 - ✅ Only production dependencies included
 - ✅ No unnecessary tools in final image
-- ✅ Regular base image updates (Node 18 Alpine)
+- ✅ Regular base image updates (Node 22 Alpine)
 - ✅ Health checks for monitoring
 - ✅ Proper signal handling with dumb-init
 
 ## Best Practices
 
 1. **Use specific tags**: `jeopardy:2.1.0` instead of `:latest` for production
-2. **Pin base image versions**: Already done (node:18-alpine)
+2. **Pin base image versions**: Both stages use `node:22-alpine`.
 3. **Scan images**: Use `docker scan jeopardy:latest`
 4. **Update regularly**: Rebuild images when base image updates
 5. **Use docker-compose**: Easier management than raw docker commands

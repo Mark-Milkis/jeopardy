@@ -31,7 +31,7 @@ A self-hosted, no-account practice game that reproduces the structure and timing
 
 - Preserve all game logic, socket events and workflows; the visual system must not change behavior.
 - Do not use Jeopardy! logos, logotypes, audio, imagery or proprietary typefaces. The look is inspired by the broadcast, not a copy of protected assets.
-- The legacy AngularJS app in `legacy-angular/` is archived and out of scope.
+- The active frontend is the React application in `client/src/`.
 - Final Jeopardy host flow: wagers, clue and answers, reveal and judge, game over. Intended behavior must not change.
 
 ## Brand Commitments

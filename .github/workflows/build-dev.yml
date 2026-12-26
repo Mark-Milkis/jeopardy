@@ -26,7 +26,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           
       - name: Set version with git SHA
         run: |
@@ -37,22 +37,20 @@ jobs:
           cat server/version.json
           
       - name: Install root dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install client dependencies
         run: |
           cd client/src
-          npm install
+          npm ci
 
       - name: Build client
         run: |
           cd client/src
           npm run build
           
-      - name: Run tests (placeholder)
-        run: |
-          echo "Tests would run here"
-          # npm test
+      - name: Run regression tests
+        run: npm test
 
       - name: Login to Docker Hub
         if: github.event_name == 'push'

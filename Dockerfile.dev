@@ -1,5 +1,5 @@
 # Development Dockerfile with hot reload
-FROM node:18-alpine
+FROM node:22-alpine
 
 # Install dumb-init
 RUN apk add --no-cache dumb-init git
@@ -11,9 +11,9 @@ COPY package*.json ./
 COPY client/src/package*.json ./client/src/
 
 # Install all dependencies (including dev)
-RUN npm install && \
+RUN npm ci && \
     cd client/src && \
-    npm install
+    npm ci
 
 # Copy source code
 COPY . .

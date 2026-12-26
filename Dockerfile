@@ -1,6 +1,6 @@
 # Multi-stage build for Jeopardy Pro
 # Stage 1: Build frontend
-FROM node:18-alpine AS frontend-builder
+FROM node:22-alpine AS frontend-builder
 
 WORKDIR /app/client
 
@@ -18,7 +18,7 @@ ARG VITE_ENABLE_LAB=false
 RUN npm run build
 
 # Stage 2: Setup backend and assemble final image
-FROM node:18-alpine
+FROM node:22-alpine
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init
@@ -30,7 +30,7 @@ WORKDIR /usr/src/app
 COPY package*.json ./
 
 # Install backend dependencies only
-RUN npm ci --only=production && \
+RUN npm ci --omit=dev && \
     npm cache clean --force
 
 # Copy backend source

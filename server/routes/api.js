@@ -1,9 +1,6 @@
-/*
- * Serve JSON to our AngularJS client
- */
-
 var request = require('request');
-var cheerio = require('cheerio');
+// Keep htmlparser2's table structure: the scraper traverses rows without implicit tbody elements.
+var cheerio = require('cheerio/slim');
 var _ = require('lodash');
 var fs = require('fs');
 var gameStatus = require('../lib/gameStatus');
@@ -66,6 +63,15 @@ function exportIndex(req, res, next, isSeasonsList = false) {
   };
 }
 
+function mediaHref(href) {
+  return href.replace(/^https?:\/\/(?:(?:www\.)?j-archive\.com|localhost:3000)\/media\//i, '/media/');
+}
+
+function mediaLinks($, data) {
+  var links = $('a[href]', data);
+  if (links.length) return links.map((i, element) => mediaHref($(element).attr('href'))).get();
+}
+
 function exportRound($, context, r) {
   var result = {};
   var round = $(r !== 'FJ' ? 'table.round' : 'table.final_round', context);
@@ -76,10 +82,7 @@ function exportRound($, context, r) {
     result[['category', r, i + 1].join('_')] = {
       category_name: $('.category_name', data).text(),
       category_comments: $('.category_comments', data).text(),
-      media: $('a', data).length ? $('a', data).map(function (i, element) {
-        return $(this).attr('href').replace('http://www.j-archive.com/',
-          'http://localhost:3000/');
-      }).toArray() : undefined
+      media: mediaLinks($, data)
     };
   });
 
@@ -97,14 +100,11 @@ function exportRound($, context, r) {
     result[data.attr('id')] = {
       id: link ? link.substring(link.indexOf('=') + 1, link.length) : undefined,
       daily_double: daily_double ? true : undefined,
-      triple_stumper: _.contains(data.html(), 'Triple Stumper') || undefined,
+      triple_stumper: _.includes(data.html(), 'Triple Stumper') || undefined,
       clue_html: data.html(),
       clue_text: data.text(),
       correct_response: header.next().find('.correct_response').text(),
-      media: $('a', data).length ? $('a', data).map(function (i, element) {
-        return $(this).attr('href').replace('http://www.j-archive.com/',
-          'http://localhost:3000/');
-      }).toArray() : undefined
+      media: mediaLinks($, data)
     };
   });
 
@@ -113,7 +113,7 @@ function exportRound($, context, r) {
 
 exports.seasons = function (req, res, next) {
   request({
-    url: 'http://www.j-archive.com/listseasons.php',
+    url: 'https://www.j-archive.com/listseasons.php',
     headers: headers
   }, exportIndex(req, res, next, true));
 };
@@ -144,7 +144,7 @@ exports.season = function (req, res, next) {
 
   } else {
     request({
-      url: 'http://www.j-archive.com/showseason.php?season=' + req.params.id,
+      url: 'https://www.j-archive.com/showseason.php?season=' + req.params.id,
       headers: headers
     }, exportIndex(req, res, next, false));
   }
@@ -157,7 +157,7 @@ exports.game = function (req, res, next) {
         next(err);
       }
       else {
-        file = JSON.parse(data);
+        var file = JSON.parse(data);
 
         if (req.params.id.startsWith('custom_')) {
           // Custom game format is already in the correct structure
@@ -183,6 +183,7 @@ exports.game = function (req, res, next) {
         });
 
         _.forEach(result, function (n, key) {
+          if (Array.isArray(n?.media)) n.media = n.media.filter(href => typeof href === 'string').map(mediaHref);
           if (_.startsWith(key, 'category')) {
             n.clue_count = clueCounts[key.replace('category', 'clue')];
           }
@@ -203,7 +204,7 @@ exports.game = function (req, res, next) {
 // Fetch and parse one J-Archive game page
 function fetchArchiveGame(id, cb) {
   request({
-    url: 'http://www.j-archive.com/showgame.php?game_id=' + id,
+    url: 'https://www.j-archive.com/showgame.php?game_id=' + id,
     headers: headers,
     timeout: 20000
   }, function (error, response, html) {

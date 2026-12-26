@@ -21,7 +21,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           
       - name: Extract version from tag
         id: extract_version
@@ -35,12 +35,15 @@ jobs:
           node scripts/sync-version.js --version ${{ steps.extract_version.outputs.version }}
           
       - name: Install root dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install client dependencies
         run: |
           cd client/src
-          npm install
+          npm ci
+
+      - name: Run regression tests
+        run: npm test
 
       - name: Build client
         run: |
@@ -51,11 +54,10 @@ jobs:
         run: |
           mkdir -p release
           cp -r server release/
-          cp -r public release/
           cp -r games release/
           cp package.json package-lock.json release/
           cp Dockerfile release/
-          cp -r client/src/dist release/public/
+          cp -r client/src/dist release/public
           cd release
           tar -czf ../jeopardy-v${{ steps.extract_version.outputs.version }}.tar.gz .
 

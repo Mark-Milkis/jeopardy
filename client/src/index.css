@@ -33,6 +33,13 @@
   &[data-demo~='focus'] { @slot; }
   &:focus-visible { @slot; }
 }
+/*
+ * Phones-only rooms: the player's phone is a named size container ("phone"), so the multiplayer lab's seats and real
+ * phones lay out from their own size. Short and wide is a phone on its side.
+ */
+@custom-variant phone-landscape {
+  @container phone (orientation: landscape) and (max-height: 32rem) { @slot; }
+}
 
 /* ---------- Semantic tokens: studio (default) ---------- */
 :root {

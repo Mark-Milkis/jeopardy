@@ -35,9 +35,10 @@ export interface Clue {
   id: string;
   categoryId: string;
   value: number;
-  question: string;
+  // Boards and phones get a clue's text, media and Daily Double flag only once the host (or the player in control) opens it
+  question?: string;
   answer?: string; // Host sockets only
-  isDailyDouble: boolean;
+  isDailyDouble?: boolean;
   isCompleted: boolean;
   tripleStumper?: boolean; // Was a triple stumper in the actual show
   media?: string[]; // URLs to images/audio (proxied through /media/*)
@@ -59,6 +60,17 @@ export interface LoadedGameInfo {
   rounds: Record<GameRound, number>;
 }
 
+/** A clue's correct response, shown on every phone for a few seconds after the clue closes (phones-only rooms). */
+export interface Reveal {
+  clueId: string;
+  answer: string;
+  until: number; // Server time the card ends; the server clears it, so phones just show it while it is in the state
+  playerId: string | null; // Who answered: the player judged correct, or the Daily Double player. null when nobody got it
+  correct: boolean | null;
+  amount: number; // What the answer was worth: the clue value, or the Daily Double wager
+  dailyDouble?: boolean;
+}
+
 export interface GameState {
   gameId: string;
   locked: boolean;
@@ -77,8 +89,11 @@ export interface GameState {
   dailyDoubleSubmittedWager?: number | null; // Locked by the player on their device ('player:submitDailyDoubleWager'), waiting for the host
   showScoresOnBoard?: boolean; // Host setting: scores on the audience board (default off)
   showControl?: boolean; // Host setting: show who has control of the board (default on)
+  phonesOnly?: boolean; // Host setting: no shared board. Every phone shows the board, the clue and the results (default off)
+  playerPicks?: boolean; // Host setting, phones-only rooms: the player in control picks the next clue on their phone (default off)
   controlPlayerId?: string | null; // Last player to answer correctly
   missedPlayerIds?: string[]; // Players who missed the current clue; they cannot buzz again until the next clue
+  lastReveal?: Reveal | null; // Phones-only rooms: the correct response of the clue just played
   armTimestamp?: number | null; // Server time when buzzers were last armed
   loadedGame?: LoadedGameInfo | null; // Set while a library game is loaded; the server starts its later rounds, so they survive a host refresh
 }

@@ -17,6 +17,7 @@ import type { Player } from '@/types';
 import { outIds, rankOf, sortedByScore, usd } from '@/utils/game';
 import { Notice, PlayerName } from './parts';
 import { RoomInvite } from '../RoomInvite';
+import { RoomModeChoice } from '../RoomMode';
 
 type SheetProps = { open: boolean; onOpenChange: (open: boolean) => void; container: HTMLElement | null };
 
@@ -246,13 +247,26 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange} container={container} title="Game menu" description={g.loadedGame ? `Hosting ${g.loadedGame.title}.` : 'Board settings and game actions.'}>
       <div className="divide-y">
+        <section aria-label="How you play">
+          <h3 className="px-4 pb-1 pt-3 font-ui text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">How you play</h3>
+          <div className="px-4 pb-3 pt-1">
+            <RoomModeChoice phonesOnly={!!g.phonesOnly} onChange={(phonesOnly) => updateSettings({ phonesOnly })} />
+          </div>
+          {g.phonesOnly && (
+            <SettingRow label="Let the player in control pick" checked={!!g.playerPicks} onChange={(playerPicks) => updateSettings({ playerPicks })}>
+              Off by default, so you open every clue. When on, the player in control taps the next clue on their phone. You can still open any clue.
+            </SettingRow>
+          )}
+        </section>
         <section aria-label="Board settings">
-          <h3 className="px-4 pb-1 pt-3 font-ui text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">Audience board</h3>
-          <SettingRow label="Show scores on board" checked={!!g.showScoresOnBoard} onChange={(v) => updateSettings({ showScoresOnBoard: v })}>
-            Off by default. When on, a score strip sits under the board and fits any number of players.
+          <h3 className="px-4 pb-1 pt-3 font-ui text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">{g.phonesOnly ? 'On the phones' : 'Audience board'}</h3>
+          <SettingRow label={g.phonesOnly ? 'Show scores on phones' : 'Show scores on board'} checked={!!g.showScoresOnBoard} onChange={(v) => updateSettings({ showScoresOnBoard: v })}>
+            {g.phonesOnly
+              ? "Off by default. When on, every phone shows everyone's standings. Your own score always shows."
+              : 'Off by default. When on, a score strip sits under the board and fits any number of players.'}
           </SettingRow>
           <SettingRow label="Show who's in control" checked={g.showControl !== false} onChange={(v) => updateSettings({ showControl: v })}>
-            A thin bar names the player who picks next. It never shows scores.
+            {g.phonesOnly ? 'Phones name the player who picks next. It never shows scores.' : 'A thin bar names the player who picks next. It never shows scores.'}
           </SettingRow>
         </section>
         <section aria-label="Buzzers">

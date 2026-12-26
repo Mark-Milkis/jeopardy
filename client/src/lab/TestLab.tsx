@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useMediaQuery } from '@/hooks/useMedia';
 import { cn } from '@/lib/utils';
 import { useGame } from '@/services/gameService';
@@ -23,7 +24,7 @@ function createSeat(name: string, index: number, bot = false): Seat {
 }
 
 export default function TestLab() {
-  const { gameState: game, isConnected, removePlayer } = useGame();
+  const { gameState: game, isConnected, removePlayer, updateSettings } = useGame();
   const roomId = game.gameId;
   const key = `multiplayer-lab:${roomId}`;
   const [seats, setSeats] = React.useState<Seat[]>(() => {
@@ -35,6 +36,8 @@ export default function TestLab() {
   }, [key, seats]);
   const [name, setName] = React.useState('');
   const [wide, setWide] = React.useState(false);
+  const [phoneWidth, setPhoneWidth] = React.useState<'fit' | '390' | '320'>('fit');
+  const phones = !!game.phonesOnly;
   const canFitDesktop = useMediaQuery('(min-width: 1408px)');
   const wideHost = canFitDesktop && wide;
   const host = React.useRef<HTMLElement>(null);
@@ -93,7 +96,7 @@ export default function TestLab() {
           <div className={cn('grid gap-4', !wideHost && 'sm:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]')}>
             <section className="min-w-0">
               <h2 className="type-label flex h-12 items-center gap-2">
-                <TvIcon className="size-5" /> Audience board
+                <TvIcon className="size-5" /> Audience board{phones && ' (optional)'}
                 <Button asChild size="icon" variant="ghost">
                   <a href={screen('board')} target="_blank" rel="noreferrer" aria-label="Open audience board in a new tab"><ExternalLinkIcon /></a>
                 </Button>
@@ -131,15 +134,38 @@ export default function TestLab() {
                   game.round === 'FINAL_JEOPARDY' ? 'Bots submit their own wagers and answers. You judge each response as host.' :
                   game.phase === GamePhase.DAILY_DOUBLE ? 'Choose the player on the host screen. Bots wager automatically. You show the clue and judge the answer.' :
                   game.buzzersOpen ? 'Buzzers open. Tap a player’s pad to join the race.' :
+                  phones && game.phase === GamePhase.BOARD && game.playerPicks ? 'Phones only: the player in control taps a clue on their own screen, and bots pick for themselves after the response card. You open the first clue of each round, and can open any clue from the host screen.' :
+                  phones ? 'Phones only: every seat shows the board, the clue and the response. You open each clue from the host screen, then arm the buzzers.' :
                   'Play each seat yourself or switch on bots to buzz automatically. You judge every answer as host.'}
               </div>
             </section>
           </div>
 
+          <section aria-labelledby="room-title" className={cn('flex flex-wrap items-center gap-x-5 gap-y-1 border-t pt-3', wideHost && 'order-first')}>
+            <h2 id="room-title" className="type-label">Room</h2>
+            <Label className="flex min-h-11 cursor-pointer items-center gap-2">
+              <Switch checked={phones} onCheckedChange={phonesOnly => updateSettings({ phonesOnly })} /> Phones only
+            </Label>
+            <Label className={cn('flex min-h-11 items-center gap-2', phones ? 'cursor-pointer' : 'opacity-60')}>
+              <Switch checked={!!game.playerPicks} disabled={!phones} onCheckedChange={playerPicks => updateSettings({ playerPicks })} /> Player in control picks
+            </Label>
+            <div className="flex items-center gap-2">
+              <span id="phone-width" className="type-label">Phone width</span>
+              <ToggleGroup type="single" value={phoneWidth} onValueChange={value => value && setPhoneWidth(value as typeof phoneWidth)} aria-labelledby="phone-width">
+                <ToggleGroupItem value="fit">Fit</ToggleGroupItem>
+                <ToggleGroupItem value="390">390</ToggleGroupItem>
+                <ToggleGroupItem value="320">320</ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          </section>
+
           <section aria-labelledby="players-title" className={wideHost ? 'order-first min-w-0 pt-3' : undefined}>
             <h2 id="players-title" className="type-label mb-3 border-t pt-4">Player screens · {seats.length}</h2>
             {seats.length === 0 && <p className="text-muted-foreground">Add a player or three bots to start a race.</p>}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">
+            <div
+              className="grid gap-3"
+              style={{ gridTemplateColumns: phoneWidth === 'fit' ? `repeat(auto-fit,minmax(min(100%,${phones ? 20 : 17}rem),1fr))` : `repeat(auto-fill,minmax(min(100%,${phoneWidth}px),${phoneWidth}px))` }}
+            >
               {seats.map(seat => (
                 <PlayerSeat
                   key={seat.key}

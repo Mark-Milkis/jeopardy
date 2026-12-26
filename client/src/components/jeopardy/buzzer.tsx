@@ -54,10 +54,36 @@ const states: Record<BuzzerState, { label: string; tone: string; badge: React.Re
   },
 };
 
-/** The big buzz pad. Only the waiting (early buzz) and armed states can be pressed. */
-export function BuzzPad({ state, hint, onPress }: { state: BuzzerState; hint: string; onPress?: () => void }) {
+/**
+ * The buzz pad. Only the waiting (early buzz) and armed states can be pressed. The full pad fills the screen; the compact
+ * one (phones-only rooms) is a slim bar under the clue, or a column beside it when the phone is on its side.
+ */
+export function BuzzPad({ state, hint, short, onPress, compact }: { state: BuzzerState; hint: string; short?: string; onPress?: () => void; compact?: boolean }) {
   const s = states[state];
   const press = state === 'waiting' || state === 'armed';
+  if (compact) {
+    return (
+      <div className="flex shrink-0 flex-col gap-3 bg-background p-3 phone-landscape:w-[34cqw] phone-landscape:max-w-72 phone-landscape:justify-center">
+        <button
+          type="button"
+          disabled={!press}
+          onClick={onPress}
+          aria-label={s.label}
+          className={cn(
+            'flex h-16 w-full items-center justify-center gap-2 rounded-2xl border-[3px] font-display text-3xl uppercase leading-none tracking-[0.02em] transition-transform enabled:cursor-pointer enabled:active:translate-y-1 disabled:cursor-default [&_svg]:size-6',
+            'phone-landscape:h-auto phone-landscape:min-h-24 phone-landscape:flex-1 phone-landscape:flex-col',
+            s.tone,
+          )}
+        >
+          {s.icon}
+          {s.label}
+        </button>
+        <p className="line-clamp-2 min-h-5 text-center text-[0.9375rem] leading-snug text-muted-foreground" aria-live="polite">
+          {short ?? hint}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
       <div className="flex justify-center">{s.badge}</div>

@@ -6,12 +6,27 @@ function setting(name, fallback) {
   return value;
 }
 
+// What a clue looks like to everyone but the host. Responses never leave the server. Text and media go out only while the
+// clue is on screen, and a Daily Double's only once the host has shown it. The Daily Double flag is revealed when it is opened.
+function publicClue(game, clue) {
+  const { id, categoryId, value, isCompleted } = clue;
+  const shown = { id, categoryId, value, isCompleted };
+  if (id !== game.activeClueId) return shown;
+  if (clue.isDailyDouble) shown.isDailyDouble = true;
+  const waiting = clue.isDailyDouble && (game.dailyDoubleWager === null || game.dailyDoubleWager === undefined);
+  if (!waiting) {
+    shown.question = clue.question;
+    if (clue.media) shown.media = clue.media;
+  }
+  return shown;
+}
+
 function publicState(game) {
   return {
     ...game,
     categories: game.categories.map(({ clues, ...category }) => ({
       ...category,
-      clues: clues.map(({ answer, ...clue }) => clue)
+      clues: clues.map(clue => publicClue(game, clue))
     })),
     players: game.players.map(({ socketId, ...player }) => player)
   };
@@ -88,14 +103,16 @@ module.exports = function createRooms(io, createGame, {
       }
     }
 
-    socket.on('game:create', (reply) => {
+    // emit('game:create', { settings }?, ack). The settings are optional, so a bare emit('game:create', ack) still works.
+    socket.on('game:create', (...args) => {
+      const reply = args.pop();
       if (typeof reply !== 'function') return;
       if (room) return reply({ ok: false, reason: 'Already in a game.' });
       const gameId = allocate();
       if (!gameId) return reply({ ok: false, reason: 'No rooms available. Please try again later.' });
       const hostKey = randomUUID();
       const target = {
-        game: createGame(gameId), created: Date.now(), hostKey, hosts: new Set(),
+        game: createGame(gameId, args[0]?.settings), created: Date.now(), hostKey, hosts: new Set(),
         playerKeys: new Map(), rounds: null
       };
       rooms.set(gameId, target);

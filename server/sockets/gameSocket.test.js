@@ -6,7 +6,7 @@ const { Server } = require('socket.io');
 const { io: connect } = require('socket.io-client');
 const registerGame = require('./gameSocket');
 
-async function setup(t, options) {
+async function setup(t, options, settings) {
   const http = createServer();
   const io = registerGame(new Server(http), options);
   const clients = [];
@@ -22,7 +22,7 @@ async function setup(t, options) {
     return socket;
   };
   const host = client();
-  const result = await host.emitWithAck('game:create');
+  const result = await (settings ? host.emitWithAck('game:create', { settings }) : host.emitWithAck('game:create'));
   assert.equal(result.ok, true);
   assert.match(result.gameId, /^\d{4}$/);
   return { io, client, host, ...result };
@@ -49,6 +49,46 @@ async function disconnect(io, client) {
   const closed = once(io.sockets.sockets.get(client.id), 'disconnect');
   client.disconnect();
   await closed;
+}
+
+// The latest state a board or phone was sent. The host's own round trip comes first, so every earlier host command has been processed.
+function watch(socket) {
+  let latest = null;
+  socket.on('gameState:update', game => { latest = game; });
+  return async host => {
+    await state(host);
+    socket.emit('sync:ping', {});
+    await once(socket, 'sync:pong');
+    return latest;
+  };
+}
+
+function nextState(socket, accept) {
+  return new Promise(resolve => {
+    function check(game) {
+      if (!accept(game)) return;
+      socket.off('gameState:update', check);
+      resolve(game);
+    }
+    socket.on('gameState:update', check);
+  });
+}
+
+const clue = (id, extra = {}) => ({ id, categoryId: 'c1', value: 200, question: `Question ${id}`, answer: `Answer ${id}`, isDailyDouble: false, isCompleted: false, ...extra });
+const sampleBoard = () => [{ id: 'c1', title: 'History', comment: 'A note', clues: [
+  clue('a', { media: ['/media/a.jpg'] }),
+  clue('b', { isDailyDouble: true, media: ['/media/b.mp3'] }),
+  clue('c'),
+  clue('d')
+] }];
+const allClues = game => game.categories.flatMap(category => category.clues);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Buzzers must be armed. Resolves once arbitration picked this player.
+async function winBuzz(host, socket, playerId) {
+  const won = nextState(host, game => game.activePlayerId === playerId);
+  socket.emit('player:buzz', {});
+  await won;
 }
 
 test('only the selected player’s active socket can change a Daily Double wager', { timeout: 5000 }, async t => {
@@ -324,4 +364,266 @@ test('empty finished games expire early and even connected games reach max age',
   assert.equal(room.ok, true);
   assert.notEqual(room.gameId, gameId);
   assert.match((await once(next, 'game:closed'))[0].reason, /time limit/);
+});
+
+const hidden = ['categoryId', 'id', 'isCompleted', 'value'];
+const keys = clue => Object.keys(clue).sort();
+const text = game => JSON.stringify(game);
+
+for (const [label, settings] of [['a TV room', undefined], ['a phones-only room', { phonesOnly: true }]]) {
+  test(`${label} sends boards and phones only the clue on screen`, { timeout: 5000 }, async t => {
+    const { client, gameId, host } = await setup(t, undefined, settings);
+    const board = client(), phone = client();
+    await join(board, gameId, 'board');
+    const ana = await seat(phone, gameId, 'Ana');
+    const screens = [watch(board), watch(phone)];
+    const everyone = () => Promise.all(screens.map(read => read(host)));
+    const tv = !settings;
+
+    host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+    for (const game of await everyone()) {
+      assert.deepEqual(allClues(game).map(keys), [hidden, hidden, hidden, hidden]);
+      assert.doesNotMatch(text(game), /Question|Answer [a-z]|isDailyDouble|\/media\//);
+    }
+    const all = allClues(await state(host));
+    assert.deepEqual(all.map(c => c.question), ['Question a', 'Question b', 'Question c', 'Question d']);
+    assert.deepEqual(all.map(c => c.answer), ['Answer a', 'Answer b', 'Answer c', 'Answer d']);
+    assert.deepEqual(all.map(c => c.isDailyDouble), [false, true, false, false]);
+    assert.deepEqual(all[1].media, ['/media/b.mp3']);
+
+    host.emit('host:openClue', { clueId: 'a' });
+    for (const game of await everyone()) {
+      const [a, ...rest] = allClues(game);
+      assert.equal(a.question, 'Question a');
+      assert.deepEqual(a.media, ['/media/a.jpg']);
+      assert.deepEqual(rest.map(keys), [hidden, hidden, hidden]);
+      assert.doesNotMatch(text(game), /Answer [a-z]|isDailyDouble|Question [bcd]|b\.mp3/);
+    }
+
+    host.emit('host:skipClue', {});
+    for (const game of await everyone()) {
+      assert.deepEqual(allClues(game).map(keys), [hidden, hidden, hidden, hidden]);
+      assert.equal(allClues(game)[0].isCompleted, true);
+      assert.doesNotMatch(text(game), /Question|isDailyDouble|\/media\/|Answer [bcd]/);
+      // A TV never gets a response. A phone gets the one just played, which is how the response reaches every phone.
+      assert.equal(game.lastReveal?.answer, tv ? undefined : 'Answer a');
+      if (tv) assert.doesNotMatch(text(game), /Answer [a-z]/);
+    }
+
+    host.emit('host:openClue', { clueId: 'b' });
+    host.emit('host:setDailyDoubleConfig', { playerId: ana.playerId, wager: null });
+    for (const game of await everyone()) {
+      const [, dd] = allClues(game);
+      assert.equal(game.phase, 'DAILY_DOUBLE');
+      assert.deepEqual(keys(dd), ['categoryId', 'id', 'isCompleted', 'isDailyDouble', 'value']);
+      assert.equal(dd.isDailyDouble, true);
+      assert.doesNotMatch(text(game), /Question|\/media\/|Answer [a-z]/);
+    }
+
+    host.emit('host:setDailyDoubleConfig', { playerId: ana.playerId, wager: 400 });
+    for (const game of await everyone()) {
+      const [, dd] = allClues(game);
+      assert.equal(dd.question, 'Question b');
+      assert.deepEqual(dd.media, ['/media/b.mp3']);
+      assert.doesNotMatch(text(game), /Answer [a-z]|Question [acd]/);
+    }
+
+    host.emit('host:resolveDailyDouble', { correct: true });
+    for (const game of await everyone()) {
+      assert.deepEqual(allClues(game).map(keys), [hidden, hidden, hidden, hidden]);
+      assert.doesNotMatch(text(game), /Question|isDailyDouble|\/media\/|Answer [acd]/);
+      if (tv) assert.doesNotMatch(text(game), /Answer [a-z]/);
+    }
+    assert.equal(allClues(await state(host))[1].answer, 'Answer b');
+
+    // The Final's clue stays hidden until the host puts it on screen
+    const final = [{ id: 'f', title: 'Final', clues: [clue('f', { value: 0 })] }];
+    host.emit('host:startRound', { round: 'FINAL_JEOPARDY', categories: final });
+    for (const game of await everyone()) {
+      assert.deepEqual(keys(allClues(game)[0]), hidden);
+      assert.equal(game.lastReveal ?? null, null);
+    }
+    host.emit('host:openClue', { clueId: 'f' });
+    for (const game of await everyone()) {
+      assert.equal(allClues(game)[0].question, 'Question f');
+      assert.doesNotMatch(text(game), /Answer [a-z]/);
+    }
+  });
+}
+
+test('only the player in control can pick a clue, in a phones-only room with the option on', { timeout: 5000 }, async t => {
+  const { client, gameId, host } = await setup(t, undefined, { phonesOnly: true, playerPicks: true });
+  const ana = client(), ben = client(), board = client();
+  const first = await seat(ana, gameId, 'Ana');
+  await seat(ben, gameId, 'Ben');
+  await join(board, gameId, 'board');
+  const screen = watch(board);
+  const pick = (socket, clueId, extra) => socket.emitWithAck('player:pickClue', { clueId, ...extra });
+  async function refused(socket, clueId, reason, openClue = null, extra) {
+    const denied = once(socket, 'game:denied');
+    const result = await pick(socket, clueId, extra);
+    assert.equal(result.ok, false);
+    assert.match(result.reason, reason);
+    assert.match((await denied)[0].reason, reason);
+    assert.equal((await state(host)).activeClueId, openClue);
+  }
+
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  await refused(ana, 'c', /player in control/);
+
+  host.emit('host:openClue', { clueId: 'a' });
+  host.emit('host:armBuzzers', {});
+  await winBuzz(host, ana, first.playerId);
+  host.emit('host:handleJudgment', { correct: true });
+  assert.equal((await state(host)).controlPlayerId, first.playerId);
+
+  await refused(ben, 'c', /player in control/);
+  await refused(ben, 'c', /connected player device/, null, { playerId: first.playerId });
+  assert.equal((await pick(board, 'c')).ok, false);
+  await refused(ana, 'a', /not on the board/);
+  await refused(ana, 'missing', /not on the board/);
+  assert.equal((await screen(host)).activeClueId, null);
+
+  assert.deepEqual(await pick(ana, 'c'), { ok: true });
+  const opened = await state(host);
+  assert.deepEqual([opened.phase, opened.activeClueId, opened.buzzersOpen], ['CLUE', 'c', false]);
+  assert.deepEqual(opened.players.map(p => p.buzzerStatus), ['LOCKED', 'LOCKED']);
+  const seen = await screen(host);
+  assert.equal(seen.activeClueId, 'c');
+  assert.equal(seen.categories[0].clues[2].question, 'Question c');
+  await refused(ana, 'd', /board is showing/, 'c');
+  host.emit('host:skipClue', {});
+
+  assert.deepEqual(await pick(ana, 'b'), { ok: true });
+  const wagering = await state(host);
+  assert.deepEqual([wagering.phase, wagering.activeClueId, wagering.dailyDoublePlayerId], ['DAILY_DOUBLE', 'b', null]);
+  host.emit('host:returnToBoard', {});
+
+  const replaced = once(ana, 'player:replaced');
+  const reconnected = client();
+  await join(reconnected, gameId, 'player', { playerKey: first.playerKey });
+  await replaced;
+  await refused(ana, 'b', /connected player device/);
+  assert.deepEqual(await pick(reconnected, 'b'), { ok: true });
+  host.emit('host:returnToBoard', {});
+
+  host.emit('host:openClue', { clueId: 'd' });
+  assert.equal((await state(host)).activeClueId, 'd');
+  host.emit('host:skipClue', {});
+
+  host.emit('host:updateSettings', { settings: { playerPicks: false } });
+  await refused(reconnected, 'b', /host picks/);
+  host.emit('host:updateSettings', { settings: { playerPicks: true, phonesOnly: false } });
+  await refused(reconnected, 'b', /host picks/);
+  host.emit('host:updateSettings', { settings: { phonesOnly: true } });
+  assert.deepEqual(await pick(reconnected, 'b'), { ok: true });
+  host.emit('host:returnToBoard', {});
+
+  host.emit('host:startRound', { round: 'FINAL_JEOPARDY', categories: [{ id: 'f', clues: [clue('f')] }] });
+  await refused(reconnected, 'f', /./);
+});
+
+test('phones-only rooms reveal each correct response for a few seconds, and only for the clue just played', { timeout: 8000 }, async t => {
+  const revealMs = 600;
+  const { client, gameId, host } = await setup(t, { revealMs }, { phonesOnly: true });
+  const phone = client();
+  const ana = await seat(phone, gameId, 'Ana');
+  const read = watch(phone);
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+  const categories = [{ id: 'c1', title: 'History', clues: ids.map((id, n) => clue(id, {
+    value: 200 * (n + 1),
+    isDailyDouble: id === 'd' || id === 'e',
+    ...(id === 'g' ? { answer: '' } : {})
+  })) }];
+  const reveal = async () => (await read(host)).lastReveal;
+  const ended = () => nextState(phone, game => game.lastReveal === null);
+  host.emit('host:startRound', { round: 'JEOPARDY', categories });
+  assert.equal(await reveal(), null);
+
+  // A correct answer: the answer, who got it and what it was worth
+  const before = Date.now();
+  host.emit('host:openClue', { clueId: 'a' });
+  host.emit('host:armBuzzers', {});
+  await winBuzz(host, phone, ana.playerId);
+  host.emit('host:handleJudgment', { correct: true });
+  const { until, ...correct } = await reveal();
+  assert.deepEqual(correct, { clueId: 'a', answer: 'Answer a', playerId: ana.playerId, correct: true, amount: 200 });
+  assert.ok(until >= before + revealMs);
+  const cleared = ended();
+  const played = await cleared;
+  assert.equal(allClues(played)[0].isCompleted, true);
+  assert.equal(allClues(played).filter(c => c.isCompleted).length, 1);
+
+  // Nobody answered: still shown. Opening the next clue ends it at once, and the old timer must not cut the new one short.
+  host.emit('host:openClue', { clueId: 'b' });
+  host.emit('host:skipClue', {});
+  const { until: skippedUntil, ...skipped } = await reveal();
+  assert.deepEqual(skipped, { clueId: 'b', answer: 'Answer b', playerId: null, correct: null, amount: 0 });
+  await sleep(350);
+  host.emit('host:openClue', { clueId: 'c' });
+  assert.equal(await reveal(), null);
+  host.emit('host:skipClue', {});
+  assert.equal((await reveal()).clueId, 'c');
+  await sleep(350);
+  assert.ok(Date.now() > skippedUntil);
+  assert.equal((await reveal()).clueId, 'c');
+  await ended();
+
+  // A Daily Double: wrong or right, the wagering player is named with the wager
+  for (const [clueId, wager, right] of [['d', 300, false], ['e', 100, true]]) {
+    host.emit('host:openClue', { clueId });
+    host.emit('host:setDailyDoubleConfig', { playerId: ana.playerId, wager });
+    host.emit('host:resolveDailyDouble', { correct: right });
+    const { until: _until, ...result } = await reveal();
+    assert.deepEqual(result, { clueId, answer: `Answer ${clueId}`, playerId: ana.playerId, correct: right, amount: wager, dailyDouble: true });
+  }
+
+  // Undoing an opened clue plays nothing, and a clue with no response has nothing to show
+  host.emit('host:openClue', { clueId: 'f' });
+  host.emit('host:returnToBoard', {});
+  assert.equal(await reveal(), null);
+  host.emit('host:openClue', { clueId: 'g' });
+  host.emit('host:skipClue', {});
+  assert.equal(await reveal(), null);
+
+  // Switching to a TV room takes it away, and a TV room never shows one
+  host.emit('host:openClue', { clueId: 'h' });
+  host.emit('host:skipClue', {});
+  assert.equal((await reveal()).clueId, 'h');
+  host.emit('host:updateSettings', { settings: { phonesOnly: false } });
+  assert.equal(await reveal(), null);
+  host.emit('host:openClue', { clueId: 'i' });
+  host.emit('host:skipClue', {});
+  assert.equal(await reveal(), null);
+  assert.doesNotMatch(text(await read(host)), /Answer [a-z]/);
+});
+
+test('the room mode is chosen when the game is created, ignores anything else, switches later and survives a new game', { timeout: 5000 }, async t => {
+  const { client, gameId, host } = await setup(t, undefined, { phonesOnly: true, playerPicks: true, locked: true });
+  const modes = async socket => {
+    const game = await state(socket);
+    return [game.phonesOnly, game.playerPicks, game.locked];
+  };
+  assert.deepEqual(await modes(host), [true, true, false]);
+
+  const junk = client(), bare = client();
+  assert.equal((await junk.emitWithAck('game:create', { settings: { phonesOnly: 'yes', playerPicks: 1 } })).ok, true);
+  assert.deepEqual(await modes(junk), [false, false, false]);
+  assert.equal((await bare.emitWithAck('game:create')).ok, true);
+  assert.deepEqual(await modes(bare), [false, false, false]);
+
+  const player = client();
+  await seat(player, gameId, 'Ana');
+  assert.equal((await player.emitWithAck('host:updateSettings', { settings: { phonesOnly: false } })).ok, false);
+  host.emit('host:updateSettings', { settings: { phonesOnly: false, playerPicks: 'no', locked: 'yes' } });
+  assert.deepEqual(await modes(host), [false, true, false]);
+  host.emit('host:updateSettings', { settings: { phonesOnly: true, playerPicks: false } });
+  assert.deepEqual(await modes(host), [true, false, false]);
+  host.emit('host:updateSettings', { settings: { playerPicks: true } });
+
+  assert.equal((await host.emitWithAck('host:loadGame', { rounds: { JEOPARDY: sampleBoard() } })).ok, true);
+  assert.deepEqual(await modes(host), [true, true, false]);
+  host.emit('host:resetGame', { keepPlayers: true });
+  assert.deepEqual(await modes(host), [true, true, false]);
+  assert.equal((await state(host)).players.length, 1);
 });

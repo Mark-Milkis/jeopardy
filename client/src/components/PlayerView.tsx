@@ -494,7 +494,7 @@ const PlayerView: React.FC = () => {
   }
 
   return (
-    <div ref={setRoot} className={cn('flex h-full min-h-0 flex-col bg-background text-foreground', phones && '[container:phone/size] relative mx-auto w-full max-w-[42rem]')}>
+    <div ref={setRoot} className={cn('flex h-full min-h-0 flex-col bg-background text-foreground', phones && '[container:phone/size] relative mx-auto w-full max-w-[42rem] phone-screen-landscape:max-w-[60rem]')}>
       {!isConnected && <Banner tone="bad">Connection lost. Reconnecting…</Banner>}
       {isConnected && showReconnected && <Banner tone="ok">Reconnected. Welcome back, {player.name}</Banner>}
       <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-studio-900 px-4 phone-landscape:h-12">

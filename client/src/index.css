@@ -35,10 +35,14 @@
 }
 /*
  * Phones-only rooms: the player's phone is a named size container ("phone"), so the multiplayer lab's seats and real
- * phones lay out from their own size. Short and wide is a phone on its side.
+ * phones lay out from their own size. Short and wide is a phone on its side. The container itself can only ask the
+ * screen, so the width it may take on a phone on its side is a media query.
  */
 @custom-variant phone-landscape {
   @container phone (orientation: landscape) and (max-height: 32rem) { @slot; }
+}
+@custom-variant phone-screen-landscape {
+  @media (orientation: landscape) and (max-height: 32rem) { @slot; }
 }
 
 /* ---------- Semantic tokens: studio (default) ---------- */

@@ -78,29 +78,11 @@ function PickStage({ me, container }: { me: Player; container: HTMLElement | nul
   }, [myTurn]);
 
   const reveal = g.lastReveal && g.lastReveal.clueId !== hidden ? g.lastReveal : null;
-  if (reveal) {
-    const found = g.categories.flatMap((c) => c.clues.map((clue) => ({ category: c, clue }))).find((x) => x.clue.id === reveal.clueId);
-    const who = playerById(g, reveal.playerId);
-    const you = who?.id === me.id;
-    return (
-      <RevealCard
-        category={found?.category.title ?? ''}
-        label={reveal.dailyDouble ? `Daily Double · ${usd(reveal.amount)}` : found ? usd(found.clue.value) : ''}
-        answer={reveal.answer}
-        tone={!who ? 'quiet' : reveal.correct ? 'ok' : 'bad'}
-        headline={!who ? 'Nobody got it' : `${you ? 'You' : who.name} ${reveal.correct ? 'got it' : 'missed'}`}
-        amount={who ? `${reveal.correct ? '+' : '-'}${usd(reveal.amount)}` : undefined}
-      >
-        {picking && (
-          <div className="shrink-0 bg-background p-3">
-            <Button size="lg" className="w-full" onClick={() => setHidden(reveal.clueId)}>
-              Show board
-            </Button>
-          </div>
-        )}
-      </RevealCard>
-    );
-  }
+  const found = reveal ? g.categories.flatMap((c) => c.clues.map((clue) => ({ category: c, clue }))).find((x) => x.clue.id === reveal.clueId) : undefined;
+  const who = reveal ? playerById(g, reveal.playerId) : undefined;
+  const you = who?.id === me.id;
+  const standings = (flat?: boolean) =>
+    showScores ? <StandingsStrip players={g.players} meId={me.id} onAll={() => setEveryone(true)} flat={flat} className={flat ? undefined : 'phone-landscape:col-start-1 phone-landscape:row-start-2'} /> : null;
 
   const title = controller ? (mine ? 'Your pick' : `${controller.name}’s pick`) : 'Host picks';
   const hint = mine
@@ -116,23 +98,43 @@ function PickStage({ me, container }: { me: Player; container: HTMLElement | nul
 
   return (
     <>
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-board-screen phone-landscape:grid-cols-[minmax(10rem,30cqw)_minmax(0,1fr)] phone-landscape:grid-rows-[auto_minmax(0,1fr)]">
-        <PickBar title={title} hint={hint} mine={mine} className={cn('phone-landscape:col-start-1 phone-landscape:row-start-1', !showScores && 'phone-landscape:row-span-2')} />
-        <PhoneBoard
-          categories={g.categories}
-          picking={picking}
-          onPick={(id) => {
-            setSent(true);
-            pickClue(id);
-          }}
-          onCategory={(id) => {
-            setNamed(id);
-            setNameOpen(true);
-          }}
-          className="phone-landscape:col-start-2 phone-landscape:row-span-2 phone-landscape:row-start-1"
-        />
-        {showScores && <StandingsStrip players={g.players} meId={me.id} onAll={() => setEveryone(true)} className="phone-landscape:col-start-1 phone-landscape:row-start-2" />}
-      </div>
+      {reveal ? (
+        <RevealCard
+          category={found?.category.title ?? ''}
+          label={reveal.dailyDouble ? `Daily Double · ${usd(reveal.amount)}` : found ? usd(found.clue.value) : ''}
+          answer={reveal.answer}
+          tone={!who ? 'quiet' : reveal.correct ? 'ok' : 'bad'}
+          headline={!who ? 'Nobody got it' : `${you ? 'You' : who.name} ${reveal.correct ? 'got it' : 'missed'}`}
+          amount={who ? `${reveal.correct ? '+' : '-'}${usd(reveal.amount)}` : undefined}
+        >
+          {picking && (
+            <div className="shrink-0 bg-background p-3">
+              <Button size="lg" className="w-full" onClick={() => setHidden(reveal.clueId)}>
+                Show board
+              </Button>
+            </div>
+          )}
+          {standings(true)}
+        </RevealCard>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-board-screen phone-landscape:grid-cols-[minmax(10rem,30cqw)_minmax(0,1fr)] phone-landscape:grid-rows-[auto_minmax(0,1fr)]">
+          <PickBar title={title} hint={hint} mine={mine} className={cn('phone-landscape:col-start-1 phone-landscape:row-start-1', !showScores && 'phone-landscape:row-span-2')} />
+          <PhoneBoard
+            categories={g.categories}
+            picking={picking}
+            onPick={(id) => {
+              setSent(true);
+              pickClue(id);
+            }}
+            onCategory={(id) => {
+              setNamed(id);
+              setNameOpen(true);
+            }}
+            className="phone-landscape:col-start-2 phone-landscape:row-span-2 phone-landscape:row-start-1"
+          />
+          {standings()}
+        </div>
+      )}
       <Sheet open={nameOpen} onOpenChange={setNameOpen} container={container} title={category?.title ?? 'Category'} description={category?.comment}>
         {category && (
           <p className="p-4 text-base">

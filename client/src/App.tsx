@@ -62,6 +62,12 @@ function Home({ board = false }: { board?: boolean }) {
               <Button asChild variant="ghost" className="px-3"><Link to="/editor"><PencilIcon /> Editor</Link></Button>
             </nav>
             {TestLab && <Link className="mt-4 self-center py-3 text-[0.9375rem] text-muted-foreground hover:underline" to="/lab">Multiplayer lab</Link>}
+            <footer className="-mx-2 mt-4 text-center text-[0.8125rem] leading-5 text-muted-foreground">
+              Based on{' '}
+              <a href="https://github.com/theGrue/jeopardy" target="_blank" rel="noopener" className="inline-block py-3 underline underline-offset-2 hover:text-foreground">theGrue/jeopardy</a>
+              {' · Game data: '}
+              <a href="https://www.j-archive.com/" target="_blank" rel="noopener" className="inline-block py-3 underline underline-offset-2 hover:text-foreground">J! Archive</a>
+            </footer>
           </>
         )}
       </div>

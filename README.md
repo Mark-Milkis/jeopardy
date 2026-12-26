@@ -91,6 +91,10 @@ The app uses React 19, TypeScript and Vite with an Express and Socket.IO backend
 
 Development builds include the Git SHA. To release a version, run **Actions → Version Bump** and choose patch, minor or major, or push a semantic version tag such as `v2.1.0`. Check the running version at `/api/version`. See the [versioning guide](docs/VERSIONING.md) and [quick reference](docs/VERSION_QUICK_REF.md).
 
+## Credits
+
+This project began as a fork of [theGrue/jeopardy](https://github.com/theGrue/jeopardy), theGrue's original AngularJS player for J! Archive games. The app has since been rebuilt. [J! Archive](https://www.j-archive.com/) supplies the game data.
+
 ## Disclaimer
 
 > The Jeopardy! game show and all elements thereof, including but not limited to copyright and trademark thereto, are the property of Jeopardy Productions, Inc. and are protected under law. This website is not affiliated with, sponsored by, or operated by Jeopardy Productions, Inc.

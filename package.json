@@ -25,7 +25,7 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --experimental-strip-types --test \"server/**/*.test.js\" \"client/src/hooks/*.test.js\"",
+    "test": "node --experimental-strip-types --test \"server/**/*.test.js\" \"client/src/hooks/*.test.js\" \"client/src/utils/*.test.js\"",
     "dev": "node server/index.js",
     "version:info": "node server/version.js",
     "build": "npm --prefix client/src run build"

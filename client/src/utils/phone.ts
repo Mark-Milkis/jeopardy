@@ -79,27 +79,97 @@ export function fitClue(text: string, width: number, height: number, sizes = CLU
   return sizes[sizes.length - 1];
 }
 
+/** A part of a category name that is never broken. `gap` says a space came before it; without one it continues the word before. */
+type Piece = { text: string; gap: boolean };
+
 /**
- * Category type for a narrow header cell: a size in px and how many lines the cell holds at that size. Whole words first,
- * down to 10px. A word too long to fit even then must break; it breaks into as few lines as it can, at the biggest size
- * that keeps that count. The header never goes below 10px, and a name that still does not fit ends in an ellipsis:
- * a tap on the header shows the full name at reading size.
+ * What a category name may break between: its words, and the parts of a word joined by a hyphen, a slash or an ellipsis,
+ * which keep their mark at the end of the line ("NOVELIST-" / "PLAYWRIGHTS"). Nothing breaks inside a piece.
  */
-export function fitHeader(title: string, width: number, height: number) {
-  const words = wordsOf(title);
+export function headerPieces(title: string): Piece[] {
+  return title
+    .toUpperCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .flatMap((word) => (word.match(/.+?(?:-+|\/+|\.{3,}|$)/g) ?? [word]).map((text, n) => ({ text, gap: n === 0 })));
+}
+
+const joinPieces = (pieces: Piece[]) => pieces.reduce((line, p, n) => (n && p.gap ? `${line} ${p.text}` : line + p.text), '');
+
+/** Packs pieces into lines no wider than `width`. A piece wider than a line still gets a line of its own. */
+function wrapPieces(pieces: Piece[], width: number, size: number) {
+  const lines: Piece[][] = [];
+  let line: Piece[] = [];
+  for (const piece of pieces) {
+    if (line.length && textWidth(joinPieces([...line, piece]), size, 'head') > width) {
+      lines.push(line);
+      line = [];
+    }
+    line.push(piece);
+  }
+  if (line.length) lines.push(line);
+  return lines;
+}
+
+/** The longest start of `text` that fits `width` with an ellipsis after it. */
+function clipText(text: string, width: number, size: number) {
+  let end = text.length;
+  while (end > 1 && textWidth(`${text.slice(0, end)}…`, size, 'head') > width) end--;
+  return `${text.slice(0, end)}…`;
+}
+
+export const HEADER_MAX_SIZE = 16;
+export const HEADER_MIN_SIZE = 10;
+/** The most a header's type is squeezed sideways. It lets the longest real category names (18 letters) fit the narrowest phone. */
+export const HEADER_MIN_SCALE = 0.45;
+
+export type HeaderFit = {
+  /** px */
+  size: number;
+  /** Horizontal squeeze, 1 when the type is not squeezed. */
+  scale: number;
+  /** The lines to show. They break only between words (or after a hyphen, a slash or an ellipsis). */
+  lines: string[];
+};
+
+/**
+ * Category type for a narrow header cell, sized from the measured font. A name breaks only between whole words, so:
+ * 1. the type steps down from 16px to 10px until the whole name fits;
+ * 2. at 10px it is squeezed sideways, as the show squeezes long names, down to `HEADER_MIN_SCALE`;
+ * 3. a name that still does not fit keeps as many whole words as fit and ends in an ellipsis (a single word wider than the
+ *    cell is cut with one). Tapping the header shows the full name at reading size.
+ */
+export function fitHeader(title: string, width: number, height: number): HeaderFit {
+  const pieces = headerPieces(title);
   const usableW = Math.max(1, width - 6) * 0.97;
-  const usableH = Math.max(1, height - 6);
-  const room = (size: number) => Math.max(1, Math.floor(usableH / (size * 1.1)));
-  for (let size = 16; size >= 10; size--) {
-    if (Math.max(0, ...words.map((w) => textWidth(w, size, 'head'))) > usableW) continue;
-    if (lineCount(words, usableW, size, 'head') <= room(size)) return { size, lines: room(size) };
+  const rows = (size: number) => Math.max(1, Math.floor(Math.max(1, height - 6) / (size * 1.1)));
+  const widthOf = (lines: string[], size: number) => Math.max(0, ...lines.map((l) => textWidth(l, size, 'head')));
+
+  for (let size = HEADER_MAX_SIZE; size >= HEADER_MIN_SIZE; size--) {
+    const lines = wrapPieces(pieces, usableW, size).map(joinPieces);
+    if (lines.length <= rows(size) && widthOf(lines, size) <= usableW) return { size, scale: 1, lines };
   }
-  const fewest = lineCount(words, usableW, 10, 'head');
-  for (let size = 14; size > 10; size--) {
-    const lines = lineCount(words, usableW, size, 'head');
-    if (lines <= fewest && lines <= room(size)) return { size, lines: room(size) };
+
+  // The squeeze lets more fit on a line, so lines are packed for the wider box they will be squeezed from
+  const size = HEADER_MIN_SIZE;
+  for (let squeeze = 0.95; squeeze > HEADER_MIN_SCALE - 0.001; squeeze -= 0.05) {
+    const lines = wrapPieces(pieces, usableW / squeeze, size).map(joinPieces);
+    const wide = widthOf(lines, size);
+    if (lines.length <= rows(size) && wide <= usableW / squeeze) return { size, scale: Math.min(1, usableW / wide), lines };
   }
-  return { size: 10, lines: room(10) };
+
+  const room = usableW / HEADER_MIN_SCALE;
+  const wrapped = wrapPieces(pieces, room, size);
+  const kept = wrapped.slice(0, rows(size));
+  const cut = wrapped.length > kept.length;
+  const lines = kept.map((line, n) => {
+    const last = cut && n === kept.length - 1;
+    const shown = [...line];
+    while (last && shown.length > 1 && textWidth(`${joinPieces(shown)}…`, size, 'head') > room) shown.pop();
+    const text = joinPieces(shown) + (last ? '…' : '');
+    return textWidth(text, size, 'head') <= room ? text : clipText(text.replace(/…$/, ''), room, size);
+  });
+  return { size, scale: Math.max(HEADER_MIN_SCALE, Math.min(1, usableW / widthOf(lines, size))), lines };
 }
 
 export type MediaKind = 'image' | 'audio' | 'video';

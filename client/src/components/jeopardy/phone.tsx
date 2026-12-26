@@ -291,8 +291,9 @@ const headHeight = 'clamp(3.25rem, 17cqw, 4.75rem)';
 
 /**
  * The real board on a phone: always the six columns and five rows of the show, so it matches the TV. Tiles fill the space
- * they are given, and category names are condensed. Tapping a category name asks for the full name. A tile can be tapped
- * only by the player who is picking.
+ * they are given, and category names are condensed: they break only between words, the type shrinks to 10px and then
+ * squeezes sideways before a name is cut, and tapping a name asks for the full name. A tile can be tapped only by the
+ * player who is picking.
  */
 export function PhoneBoard({ categories, picking, onPick, onCategory, className }: {
   categories: Category[];
@@ -328,13 +329,19 @@ export function PhoneBoard({ categories, picking, onPick, onCategory, className 
               type="button"
               onClick={() => onCategory(c.id)}
               aria-haspopup="dialog"
+              aria-label={c.title}
               className="flex min-w-0 cursor-pointer items-center justify-center overflow-hidden bg-board-category px-0.5 text-center shadow-tile hover:brightness-125 active:brightness-150"
             >
               <span
-                className="font-display uppercase leading-[1.1] tracking-[0.02em] text-white text-shadow-hard [overflow-wrap:anywhere]"
-                style={{ fontSize: head.size, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: head.lines, overflow: 'hidden' }}
+                aria-hidden
+                className="block shrink-0 font-display uppercase leading-[1.1] tracking-[0.02em] text-white text-shadow-hard"
+                style={{ fontSize: head.size, transform: head.scale < 1 ? `scaleX(${head.scale})` : undefined }}
               >
-                {c.title}
+                {head.lines.map((line, n) => (
+                  <span key={n} className="block whitespace-nowrap">
+                    {line}
+                  </span>
+                ))}
               </span>
             </button>
           );

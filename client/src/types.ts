@@ -26,6 +26,7 @@ export interface Player {
   wager?: number;
   finalAnswer?: string;
   isFinalAnswerJudged?: boolean;
+  finalAnswerCorrect?: boolean; // Verdict on the Final Jeopardy response, set when judged
   isConnected?: boolean; // Whether player's socket is currently connected
   socketId?: string; // Current socket ID (for backend tracking)
 }
@@ -63,7 +64,10 @@ export interface GameState {
   earlyBuzzPenaltyDuration: number; // Duration in ms to lock out early buzzers
   dailyDoublePlayerId?: string | null;
   dailyDoubleWager?: number | null;
-  maxPlayers?: number; // Maximum number of players allowed (default: 6)
+  showScoresOnBoard?: boolean; // Host setting: scores on the audience board (default off)
+  showControl?: boolean; // Host setting: show who has control of the board (default on)
+  controlPlayerId?: string | null; // Last player to answer correctly
+  missedPlayerIds?: string[]; // Players who missed the current clue (display only)
   armTimestamp?: number | null; // Server time when buzzers were last armed
 }
 

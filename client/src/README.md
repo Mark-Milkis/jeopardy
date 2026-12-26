@@ -39,7 +39,12 @@ Check the browser console for `Connected to Socket.IO server` message.
 ## Development
 
 ```bash
-npm run dev      # Start dev server
-npm run build    # Build for production
-npm run preview  # Preview production build
+npm run dev        # Start dev server
+npm run build      # Build for production
+npm run preview    # Preview production build
+npm run typecheck  # tsc --noEmit
 ```
+
+## Design system
+
+Styling is Tailwind 4 (through `@tailwindcss/vite`) with shadcn/ui components restyled to the app's look. Tokens, the self-hosted fonts and the `paper` surface for forms live in `index.css`; components are in `components/ui/` (primitives), `components/jeopardy/` (TV board, clue and buzzer pieces) and `components/host/` (host panels). The palette, type roles, layout rules and the "any number of players" rules are in [`/DESIGN.md`](../../DESIGN.md).

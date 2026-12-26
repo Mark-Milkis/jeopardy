@@ -2,30 +2,23 @@ import React from 'react';
 import HostView from './HostView';
 import PlayerView from './PlayerView';
 
+/** Host and a player phone in one window, for testing. For more players, open /#/play in other tabs. */
 const DeveloperView: React.FC = () => {
   return (
-    <div className="flex h-full w-full bg-black overflow-hidden">
-      {/* Host Section - Takes major space */}
-      <div className="flex-1 border-r-4 border-gray-800 relative min-w-0">
+    <div className="flex h-full w-full gap-1 overflow-hidden bg-grout">
+      <div className="relative min-w-0 flex-1">
         <HostView />
       </div>
 
-      {/* Players Section - Scrollable sidebar */}
-      <div className="w-[375px] bg-gray-900 flex flex-col gap-6 p-4 overflow-y-auto shrink-0 shadow-xl z-10">
-        <div className="text-white text-center pb-2 border-b border-gray-700">
-             <h2 className="font-bold uppercase tracking-widest text-[#FFCC00]">Dev Console</h2>
-             <p className="text-xs text-gray-400">Player Simulator</p>
-             <p className="text-xs text-blue-300 mt-1">For multiple players: open /#/play in separate tabs</p>
+      <aside className="z-10 flex w-[375px] shrink-0 flex-col gap-4 overflow-y-auto bg-studio-950 p-4 shadow-sheet" aria-label="Player simulator">
+        <div className="border-b pb-3">
+          <h2 className="font-display text-2xl uppercase leading-none text-gold-bright">Dev console</h2>
+          <p className="mt-1.5 text-[0.9375rem] text-muted-foreground">Player simulator. For more players, open /#/play in other tabs.</p>
         </div>
-        
-        {/* Player Simulator */}
-        <div className="flex flex-col gap-2">
-            <label className="text-gray-400 text-xs font-bold uppercase">Player View (Mobile)</label>
-            <div className="aspect-[9/16] w-full bg-black rounded-3xl border-8 border-gray-800 overflow-hidden shadow-2xl relative ring-1 ring-white/10">
-                <PlayerView />
-            </div>
+        <div className="min-h-[34rem] flex-1 overflow-hidden rounded-[1.75rem] border-[6px] border-grout bg-background shadow-sheet">
+          <PlayerView />
         </div>
-      </div>
+      </aside>
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import React from 'react';
 import { HashRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { ClipboardListIcon, LibraryIcon, SmartphoneIcon, TvIcon, WrenchIcon } from 'lucide-react';
 import { GameProvider } from './services/gameService';
 import BoardView from './components/BoardView';
 import PlayerView from './components/PlayerView';
@@ -9,49 +10,39 @@ import SeasonsView from './components/SeasonsView';
 import SeasonDetailView from './components/SeasonDetailView';
 import EditorView from './components/EditorView';
 
+const DESTINATIONS = [
+  { to: '/host', title: 'Host', text: 'Run the game: pick clues, open the buzzers, judge.', Icon: ClipboardListIcon },
+  { to: '/board', title: 'Audience board', text: 'The TV view. Put it on the big screen.', Icon: TvIcon },
+  { to: '/play', title: 'Player', text: 'A phone buzzer. Open it on each player’s device.', Icon: SmartphoneIcon },
+  { to: '/seasons', title: 'Browse games', text: 'Pick a season or your own games to load.', Icon: LibraryIcon },
+  { to: '/dev', title: 'Dev console', text: 'Host and one player side by side, for testing.', Icon: WrenchIcon },
+];
+
 const Navigation = () => {
   const location = useLocation();
   if (location.pathname !== '/') return null;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-900 to-indigo-900 text-white flex flex-col items-center justify-center font-sans p-6">
-      <div className="max-w-3xl w-full bg-white/10 backdrop-blur-lg rounded-xl p-8 shadow-2xl border border-white/20">
-        <h1 className="text-5xl font-bold mb-8 text-center text-[#FFCC00] drop-shadow-lg" style={{ fontFamily: 'serif' }}>Jeopardy Pro</h1>
-        <p className="text-center text-blue-200 mb-8 text-lg">Select your interface to begin.</p>
-        
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Link to="/board" className="group">
-            <div className="h-32 bg-indigo-600 hover:bg-indigo-500 rounded-lg flex flex-col items-center justify-center p-4 transition-all transform hover:scale-105 shadow-lg border-b-4 border-indigo-800 hover:border-indigo-600">
-              <span className="text-3xl mb-2">📺</span>
-              <span className="font-bold text-lg uppercase tracking-wider">Board</span>
-            </div>
-          </Link>
+    <div className="h-full overflow-y-auto bg-stage text-foreground">
+      <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col justify-center px-5 py-10 sm:px-8">
+        <h1 className="font-display text-5xl uppercase leading-none tracking-[0.02em] text-gold-bright text-shadow-hard sm:text-7xl">Jeopardy Pro</h1>
+        <p className="mt-4 max-w-xl text-lg leading-snug text-muted-foreground">Choose a screen. The host runs the game; everyone else joins from the board and player screens.</p>
 
-          <Link to="/play" className="group">
-            <div className="h-32 bg-green-600 hover:bg-green-500 rounded-lg flex flex-col items-center justify-center p-4 transition-all transform hover:scale-105 shadow-lg border-b-4 border-green-800 hover:border-green-600">
-              <span className="text-3xl mb-2">📱</span>
-              <span className="font-bold text-lg uppercase tracking-wider">Player</span>
-            </div>
-          </Link>
-
-          <Link to="/host" className="group">
-            <div className="h-32 bg-red-600 hover:bg-red-500 rounded-lg flex flex-col items-center justify-center p-4 transition-all transform hover:scale-105 shadow-lg border-b-4 border-red-800 hover:border-red-600">
-              <span className="text-3xl mb-2">💻</span>
-              <span className="font-bold text-lg uppercase tracking-wider">Host</span>
-            </div>
-          </Link>
-
-          <Link to="/dev" className="group">
-            <div className="h-32 bg-gray-700 hover:bg-gray-600 rounded-lg flex flex-col items-center justify-center p-4 transition-all transform hover:scale-105 shadow-lg border-b-4 border-gray-900 hover:border-gray-700">
-              <span className="text-3xl mb-2">🛠️</span>
-              <span className="font-bold text-lg uppercase tracking-wider">Dev</span>
-            </div>
-          </Link>
-        </div>
-
-        <div className="mt-8 text-center text-sm text-blue-300">
-          <p>Tip: "Dev" mode opens Host and Players in a single window for testing.</p>
-        </div>
+        <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {DESTINATIONS.map(({ to, title, text, Icon }) => (
+            <li key={to}>
+              <Link to={to} className="group flex h-full min-h-28 items-start gap-4 rounded-lg border bg-card p-4 transition-colors hover:border-gold hover:bg-studio-700 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-gold-bright">
+                <span className="grid size-12 shrink-0 place-items-center rounded-md bg-studio-900 text-gold-bright group-hover:bg-studio-800">
+                  <Icon className="size-6" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-ui text-xl font-bold uppercase leading-tight tracking-[0.04em]">{title}</span>
+                  <span className="mt-1 block text-base leading-snug text-muted-foreground">{text}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

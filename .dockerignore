@@ -53,6 +53,9 @@ screenshots/
 # Legacy code (archived)
 legacy-angular/
 
+# Design system mockup (standalone, not part of the app)
+design-system/
+
 # Docker files
 Dockerfile*
 docker-compose*.yml

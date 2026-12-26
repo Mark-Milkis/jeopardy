@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowLeftIcon, StarIcon } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { EmptyState, ErrorState, LoadingState, Page } from './admin/Page';
 
 interface Season {
   id: string;
@@ -38,111 +44,53 @@ const SeasonsView: React.FC = () => {
   const isCustomGamesSection = (season: Season) => season.id === '00';
 
   return (
-    <div className="h-screen flex flex-col bg-gradient-to-br from-blue-900 to-indigo-900 text-white font-sans overflow-hidden">
-      {/* Header */}
-      <div className="bg-gray-900 border-b-4 border-[#FFCC00] shadow-lg flex-shrink-0">
-        <div className="max-w-7xl mx-auto px-6 py-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-4xl font-bold text-[#FFCC00]" style={{ fontFamily: 'serif' }}>
-                Jeopardy! Archive
-              </h1>
-              <p className="text-blue-200 mt-2">Browse all seasons and select a game</p>
-            </div>
-            <Link 
-              to="/" 
-              className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg font-bold transition-colors"
-            >
-              ← Back to Home
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-7xl mx-auto px-6 py-8">
-        {loading && (
-          <div className="flex items-center justify-center py-20">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-[#FFCC00] mx-auto mb-4"></div>
-              <p className="text-blue-200">Loading seasons...</p>
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="bg-red-500/20 border-2 border-red-500 rounded-lg p-6 mb-6">
-            <h3 className="text-xl font-bold text-red-200 mb-2">Error Loading Seasons</h3>
-            <p className="text-red-100">{error}</p>
-            <button 
-              onClick={fetchSeasons}
-              className="mt-4 px-4 py-2 bg-red-600 hover:bg-red-500 rounded font-bold transition-colors"
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
-        {!loading && !error && seasons.length === 0 && (
-          <div className="text-center py-20">
-            <p className="text-2xl text-blue-200">No seasons found.</p>
-          </div>
-        )}
-
-        {!loading && !error && seasons.length > 0 && (
-          <div className="bg-white/10 backdrop-blur-lg rounded-xl shadow-2xl border border-white/20 overflow-auto">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-              <thead>
-                <tr className="bg-[#000080] border-b border-blue-700">
-                  <th className="px-6 py-4 text-left font-bold text-[#FFCC00] uppercase tracking-wider">
-                    Season
-                  </th>
-                  <th className="px-6 py-4 text-left font-bold text-[#FFCC00] uppercase tracking-wider">
-                    Description
-                  </th>
-                  <th className="px-6 py-4 text-left font-bold text-[#FFCC00] uppercase tracking-wider">
-                    Note
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {seasons.map((season, index) => (
-                  <tr 
-                    key={season.id}
-                    className={`
-                      border-b border-white/10 hover:bg-white/20 transition-colors
-                      ${isCustomGamesSection(season) ? 'bg-purple-500/20' : ''}
-                    `}
-                  >
-                    <td className="px-6 py-4">
-                      <Link 
-                        to={`/seasons/${season.id}`}
-                        className="font-bold text-[#FFCC00] hover:text-yellow-300 hover:underline flex items-center gap-2"
-                      >
-                        {isCustomGamesSection(season) && (
-                          <span className="text-xl">⭐</span>
-                        )}
-                        {season.name}
-                      </Link>
-                    </td>
-                    <td className="px-6 py-4 text-blue-100">
-                      {season.description}
-                    </td>
-                    <td className="px-6 py-4 text-blue-200 text-sm italic">
-                      {season.note}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
-          </div>
-        )}
-        </div>
-      </div>
-    </div>
+    <Page
+      title="Game library"
+      subtitle="Browse all seasons and select a game to host."
+      actions={
+        <Button asChild variant="outline">
+          <Link to="/">
+            <ArrowLeftIcon /> Home
+          </Link>
+        </Button>
+      }
+    >
+      {loading && <LoadingState>Loading seasons…</LoadingState>}
+      {error && (
+        <ErrorState title="Could not load seasons" onRetry={fetchSeasons}>
+          {error}
+        </ErrorState>
+      )}
+      {!loading && !error && seasons.length === 0 && <EmptyState title="No seasons found" />}
+      {!loading && !error && seasons.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Season</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead>Note</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {seasons.map((season) => (
+              <TableRow key={season.id} className={isCustomGamesSection(season) ? 'bg-secondary/25' : undefined}>
+                <TableCell data-label="Season" className="font-semibold">
+                  <Link to={`/seasons/${season.id}`} className="inline-flex min-h-11 items-center gap-2 font-ui text-lg font-bold uppercase tracking-[0.04em] text-gold-bright underline-offset-4 hover:underline">
+                    {isCustomGamesSection(season) && <StarIcon className="size-5 fill-gold-bright" aria-label="Your custom games" />}
+                    {season.name}
+                  </Link>
+                </TableCell>
+                <TableCell data-label="Description">{season.description}</TableCell>
+                <TableCell data-label="Note" className="text-muted-foreground">
+                  {season.note}
+                  {isCustomGamesSection(season) && !season.note && <Badge variant="default">Custom</Badge>}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Page>
   );
 };
 

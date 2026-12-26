@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { CheckIcon, TriangleAlertIcon } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useGame } from '../services/gameService';
+import { ErrorState, LoadingState, StatusLine } from './admin/Page';
 
 interface GamePreviewModalProps {
   gameId: string;
@@ -15,6 +21,8 @@ interface GameData {
   [key: string]: any; // For category_* and clue_* keys
 }
 
+type Cat = { name: string; comments?: string; clueCount: number };
+
 const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) => {
   const navigate = useNavigate();
   const { loadGameFromApi } = useGame();
@@ -22,6 +30,7 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchGameData();
@@ -50,27 +59,28 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
 
     try {
       setIsLoading(true);
+      setLoadError(null);
       await loadGameFromApi(gameId);
       navigate('/host');
       onClose();
     } catch (err) {
-      alert(`Error loading game: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      setLoadError(`Could not load the game: ${err instanceof Error ? err.message : 'Unknown error'}`);
       console.error('Error loading game:', err);
       setIsLoading(false);
     }
   };
 
   const extractCategories = (data: GameData, round: 'J' | 'DJ' | 'FJ') => {
-    const categories: Array<{ name: string; comments?: string; clueCount: number }> = [];
-    const categoryKeys = Object.keys(data).filter(key => key.startsWith(`category_${round}_`));
-    
-    categoryKeys.forEach(key => {
+    const categories: Cat[] = [];
+    const categoryKeys = Object.keys(data).filter((key) => key.startsWith(`category_${round}_`));
+
+    categoryKeys.forEach((key) => {
       const catData = data[key];
       if (catData && typeof catData === 'object') {
         categories.push({
           name: catData.category_name || 'Unknown Category',
           comments: catData.category_comments,
-          clueCount: catData.clue_count || 0
+          clueCount: catData.clue_count || 0,
         });
       }
     });
@@ -78,188 +88,81 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
     return categories;
   };
 
-  // Handle clicking outside modal
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) {
-      onClose();
-    }
-  };
-
-  if (loading) {
-    return (
-      <div 
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-        onClick={handleBackdropClick}
-      >
-        <div className="bg-white rounded-xl shadow-2xl p-8 max-w-2xl w-full">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-16 w-16 border-b-4 border-blue-600 mx-auto mb-4"></div>
-            <p className="text-gray-600">Loading game preview...</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div 
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-        onClick={handleBackdropClick}
-      >
-        <div className="bg-white rounded-xl shadow-2xl p-8 max-w-2xl w-full">
-          <div className="text-center">
-            <div className="text-red-500 text-5xl mb-4">⚠️</div>
-            <h2 className="text-2xl font-bold text-gray-800 mb-2">Error Loading Game</h2>
-            <p className="text-gray-600 mb-6">{error}</p>
-            <div className="flex gap-3 justify-center">
-              <button
-                onClick={fetchGameData}
-                className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold transition-colors"
-              >
-                Retry
-              </button>
-              <button
-                onClick={onClose}
-                className="px-6 py-2 bg-gray-300 hover:bg-gray-400 text-gray-800 rounded-lg font-bold transition-colors"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!gameData) return null;
-
-  const jeopardyCategories = extractCategories(gameData, 'J');
-  const doubleJeopardyCategories = extractCategories(gameData, 'DJ');
-  const finalJeopardyCategories = extractCategories(gameData, 'FJ');
+  const rounds: Array<{ key: 'J' | 'DJ' | 'FJ'; title: string; empty: string }> = [
+    { key: 'J', title: 'Jeopardy! round', empty: 'No categories found' },
+    { key: 'DJ', title: 'Double Jeopardy! round', empty: 'No categories found' },
+    { key: 'FJ', title: 'Final Jeopardy!', empty: 'No Final Jeopardy category found' },
+  ];
 
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200"
-      onClick={handleBackdropClick}
-    >
-      <div className="bg-white rounded-xl shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="bg-[#000080] text-white px-6 py-4 flex justify-between items-start shrink-0">
-          <div className="flex-1">
-            <h2 className="text-2xl font-bold mb-1">{gameData.game_title}</h2>
-            {gameData.game_comments && (
-              <p className="text-blue-200 text-sm">{gameData.game_comments}</p>
-            )}
-          </div>
-          <button 
-            onClick={onClose}
-            className="text-white/70 hover:text-white text-3xl leading-none ml-4"
-          >
-            &times;
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6">
-          {/* Game Status */}
-          <div className="mb-6 flex items-center gap-4">
-            <span className={`
-              px-4 py-2 rounded-lg font-bold uppercase text-sm
-              ${gameData.game_complete 
-                ? 'bg-green-100 text-green-700 border-2 border-green-300' 
-                : 'bg-yellow-100 text-yellow-700 border-2 border-yellow-300'
-              }
-            `}>
-              {gameData.game_complete ? '✓ All Clues Complete' : '⚠ Some Clues Missing'}
-            </span>
-            <span className="text-gray-500 text-sm">Game ID: {gameData.id}</span>
-          </div>
-
-          {/* Jeopardy Round */}
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-3 pb-2 border-b-2 border-blue-200">
-              Jeopardy! Round
-            </h3>
-            {jeopardyCategories.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {jeopardyCategories.map((cat, i) => (
-                  <div key={i} className="bg-blue-50 p-3 rounded-lg border border-blue-200">
-                    <div className="font-bold text-gray-800 text-sm mb-1">{cat.name}</div>
-                    <div className="text-xs text-gray-500">
-                      {cat.clueCount} clue{cat.clueCount !== 1 ? 's' : ''}
-                    </div>
-                    {cat.comments && (
-                      <div className="text-xs text-gray-600 italic mt-1">{cat.comments}</div>
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{gameData?.game_title ?? (error ? 'Game preview' : 'Loading game')}</DialogTitle>
+          <DialogDescription>{gameData?.game_comments || 'Review the categories, then load the game into the host.'}</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {loading && <LoadingState>Loading game preview…</LoadingState>}
+          {error && (
+            <ErrorState title="Could not load the game" onRetry={fetchGameData}>
+              {error}
+            </ErrorState>
+          )}
+          {gameData && (
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <Badge variant={gameData.game_complete ? 'ok' : 'warn'}>
+                  {gameData.game_complete ? <CheckIcon aria-hidden /> : <TriangleAlertIcon aria-hidden />}
+                  {gameData.game_complete ? 'All clues complete' : 'Some clues missing'}
+                </Badge>
+                <span className="text-[0.9375rem] text-muted-foreground [overflow-wrap:anywhere]">Game ID: {gameData.id}</span>
+              </div>
+              {rounds.map(({ key, title, empty }) => {
+                const cats = extractCategories(gameData, key);
+                return (
+                  <section key={key} aria-label={title}>
+                    <h3 className="mb-3 border-b-2 border-primary pb-1.5 font-display text-xl uppercase leading-none tracking-wide">{title}</h3>
+                    {cats.length > 0 ? (
+                      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {cats.map((cat, i) => (
+                          <li key={i} className="rounded-md border bg-card p-3">
+                            <p className="font-ui text-base font-bold uppercase leading-tight tracking-[0.04em] [overflow-wrap:anywhere]">{cat.name}</p>
+                            {key !== 'FJ' && (
+                              <p className="mt-1 text-[0.9375rem] text-muted-foreground">
+                                {cat.clueCount} clue{cat.clueCount !== 1 ? 's' : ''}
+                              </p>
+                            )}
+                            {cat.comments && <p className="mt-1 text-[0.9375rem] italic leading-snug text-muted-foreground [overflow-wrap:anywhere]">{cat.comments}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-base italic text-muted-foreground">{empty}</p>
                     )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-gray-500 italic">No categories found</p>
-            )}
+                  </section>
+                );
+              })}
+            </>
+          )}
+        </DialogBody>
+        <DialogFooter className="justify-between">
+          <div className="w-full space-y-2">
+            {loadError && <StatusLine tone="error">{loadError}</StatusLine>}
+            {gameData && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Loading replaces the game on the host. Scores and players are cleared, so load before players join.</p>}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <DialogClose asChild>
+                <Button variant="outline" className="max-sm:w-full">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button size="lg" className="max-sm:w-full" disabled={!gameData} loading={isLoading} onClick={handleLoadGame}>
+                {isLoading ? 'Loading game…' : 'Load game & start hosting'}
+              </Button>
+            </div>
           </div>
-
-          {/* Double Jeopardy Round */}
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-3 pb-2 border-b-2 border-purple-200">
-              Double Jeopardy! Round
-            </h3>
-            {doubleJeopardyCategories.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {doubleJeopardyCategories.map((cat, i) => (
-                  <div key={i} className="bg-purple-50 p-3 rounded-lg border border-purple-200">
-                    <div className="font-bold text-gray-800 text-sm mb-1">{cat.name}</div>
-                    <div className="text-xs text-gray-500">
-                      {cat.clueCount} clue{cat.clueCount !== 1 ? 's' : ''}
-                    </div>
-                    {cat.comments && (
-                      <div className="text-xs text-gray-600 italic mt-1">{cat.comments}</div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-gray-500 italic">No categories found</p>
-            )}
-          </div>
-
-          {/* Final Jeopardy */}
-          <div>
-            <h3 className="text-xl font-bold text-gray-800 mb-3 pb-2 border-b-2 border-red-200">
-              Final Jeopardy!
-            </h3>
-            {finalJeopardyCategories.length > 0 ? (
-              <div className="bg-red-50 p-4 rounded-lg border border-red-200 inline-block">
-                <div className="font-bold text-gray-800">{finalJeopardyCategories[0].name}</div>
-                {finalJeopardyCategories[0].comments && (
-                  <div className="text-sm text-gray-600 italic mt-1">{finalJeopardyCategories[0].comments}</div>
-                )}
-              </div>
-            ) : (
-              <p className="text-gray-500 italic">No Final Jeopardy category found</p>
-            )}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="bg-gray-100 px-6 py-4 border-t border-gray-200 flex justify-between items-center shrink-0">
-          <button
-            onClick={onClose}
-            className="px-6 py-2 bg-gray-300 hover:bg-gray-400 text-gray-800 rounded-lg font-bold transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleLoadGame}
-            disabled={isLoading}
-            className="px-8 py-3 bg-green-600 hover:bg-green-500 disabled:bg-gray-400 disabled:cursor-not-allowed text-white rounded-lg font-bold text-lg shadow-lg transition-colors"
-          >
-            {isLoading ? 'Loading Game...' : 'Load Game & Start Hosting'}
-          </button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };
 

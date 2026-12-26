@@ -1,73 +1,300 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckIcon, FlagIcon, RefreshCwIcon, SearchIcon } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { useNow } from '@/hooks/useMedia';
 import { useGame } from '../services/gameService';
-import { GamePhase, BuzzerStatus } from '../types';
+import { BuzzerStatus, GamePhase } from '../types';
+import type { Player } from '../types';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { BuzzPad } from './jeopardy/buzzer';
+import { ddMax, finalClue, findActive, hasAnswer, hasWager, isTied, maxFinalWager, ordinal, playerById, rankOf, sortedByScore, usd } from '../utils/game';
+
+const NAME_MAX = 40;
+
+function Heading({ children }: { children: React.ReactNode }) {
+  return <h2 className="font-display text-3xl uppercase leading-none text-gold-bright text-shadow-hard [overflow-wrap:anywhere]">{children}</h2>;
+}
+
+function Centered({ children, className }: React.ComponentProps<'div'>) {
+  return <div className={cn('flex min-h-0 flex-1 flex-col justify-center gap-4 overflow-y-auto p-4', className)}>{children}</div>;
+}
+
+function Banner({ tone, children }: { tone: 'ok' | 'bad'; children: React.ReactNode }) {
+  return (
+    <p role="status" className={cn('shrink-0 px-4 py-2 text-center font-ui text-base font-bold uppercase tracking-[0.06em] text-white', tone === 'ok' ? 'bg-correct' : 'bg-incorrect')}>
+      {children}
+    </p>
+  );
+}
+
+/* ---------- Money forms ---------- */
+
+function WagerForm({
+  title,
+  detail,
+  max,
+  min,
+  value,
+  onLock,
+  locked,
+}: {
+  title: string;
+  detail: React.ReactNode;
+  max: number;
+  min: number;
+  value?: number;
+  onLock: (n: number) => void;
+  locked?: boolean;
+}) {
+  const [draft, setDraft] = useState(value !== undefined && value !== null ? String(value) : max === 0 ? '0' : '');
+  const uid = React.useId();
+  const n = Number(draft);
+  const bad = draft === '' || !Number.isFinite(n) || n < min || n > max;
+  const msg = draft === '' ? undefined : n > max ? `The most you can wager is ${usd(max)}.` : n < min ? `The minimum wager is ${usd(min)}.` : undefined;
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col justify-center gap-4 overflow-y-auto p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!bad) onLock(n);
+      }}
+    >
+      <div>
+        <Heading>{title}</Heading>
+        <p className="mt-2 text-base leading-snug text-muted-foreground">{detail}</p>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor={`${uid}-wager`}>Your wager (up to {usd(max)})</Label>
+        <div className="relative">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-display text-xl text-muted-foreground" aria-hidden>
+            $
+          </span>
+          <Input id={`${uid}-wager`} inputMode="numeric" value={draft} onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))} aria-invalid={!!msg} aria-describedby={`${uid}-msg`} className="h-14 pl-8 text-right font-display text-2xl" />
+        </div>
+        <p id={`${uid}-msg`} className={cn('min-h-5 text-[0.9375rem]', msg ? 'text-bad' : 'text-muted-foreground')}>
+          {msg ?? (locked ? 'Locked in. You can change it until the host moves on.' : '')}
+        </p>
+      </div>
+      {max > min && (
+        <div className="grid grid-cols-3 gap-2">
+          <Button type="button" variant="outline" onClick={() => setDraft(String(min))}>
+            Min
+          </Button>
+          <Button type="button" variant="outline" onClick={() => setDraft(String(Math.max(min, Math.floor(max / 2 / 5) * 5)))}>
+            Half
+          </Button>
+          <Button type="button" variant="outline" onClick={() => setDraft(String(max))}>
+            All in
+          </Button>
+        </div>
+      )}
+      <Button size="lg" type="submit" disabled={bad}>
+        {locked ? 'Update wager' : 'Lock wager'}
+      </Button>
+    </form>
+  );
+}
+
+/* ---------- Final Jeopardy ---------- */
+
+function FinalView({ me }: { me: Player }) {
+  const { gameState: g, submitWager, submitFinalAnswer } = useGame();
+  const fj = finalClue(g);
+  const [answer, setAnswer] = useState(me.finalAnswer ?? '');
+  const uid = React.useId();
+  const max = maxFinalWager(me);
+  const category = fj?.category.title ?? 'Final Jeopardy';
+
+  if (g.phase === GamePhase.BOARD) {
+    return (
+      <WagerForm
+        key={me.wager ?? 'new'}
+        title="Final wager"
+        detail={
+          max === 0 ? (
+            <>
+              Category: {category}. With {usd(me.score)} you can wager $0.
+            </>
+          ) : (
+            `Category: ${category}`
+          )
+        }
+        min={0}
+        max={max}
+        value={me.wager ?? undefined}
+        locked={hasWager(me)}
+        onLock={(n) => submitWager(me.id, n)}
+      />
+    );
+  }
+
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submitFinalAnswer(me.id, answer);
+      }}
+    >
+      <div>
+        <p className="font-ui text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">{category}</p>
+        {fj && <p className="mt-2 font-clue text-xl font-bold uppercase leading-snug [overflow-wrap:anywhere]">{fj.clue.question}</p>}
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor={`${uid}-answer`}>Your response</Label>
+        <Textarea id={`${uid}-answer`} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Who is…" className="min-h-24 text-lg" />
+        <p className="min-h-5 text-[0.9375rem] text-muted-foreground">{hasAnswer(me) ? 'Locked in. You can change it until the host reveals answers.' : `Wager ${usd(me.wager ?? 0)}.`}</p>
+      </div>
+      <Button size="lg" type="submit" disabled={!answer.trim()} className="mt-auto">
+        {hasAnswer(me) ? 'Update answer' : 'Lock answer'}
+      </Button>
+    </form>
+  );
+}
+
+function RevealView({ me }: { me: Player }) {
+  const { gameState: g } = useGame();
+  const on = g.activePlayerId === me.id;
+  const judged = !!me.isFinalAnswerJudged;
+  return (
+    <Centered>
+      <Heading>{judged ? (me.finalAnswerCorrect ? 'Correct' : 'Incorrect') : on ? 'You are on the TV' : 'Look at the board'}</Heading>
+      {judged ? (
+        <p className="text-base leading-snug">
+          Wager {usd(me.wager ?? 0)}. Your total is <strong className="font-display text-xl text-white">{usd(me.score)}</strong>.
+        </p>
+      ) : (
+        <p className="text-base leading-snug text-muted-foreground">The host reveals players from the lowest score up. Yours comes up soon.</p>
+      )}
+      <dl className="rounded-md border bg-studio-900 p-3 text-base">
+        <dt className="font-ui text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">Your response</dt>
+        <dd className="mt-0.5 font-clue font-bold [overflow-wrap:anywhere]">{me.finalAnswer?.trim() ? me.finalAnswer : 'No response'}</dd>
+      </dl>
+    </Centered>
+  );
+}
+
+function OverView({ me }: { me: Player }) {
+  const { gameState: g } = useGame();
+  const ranked = sortedByScore(g.players);
+  const rank = rankOf(g.players, me.id);
+  const tied = isTied(g.players, me.id);
+  const shown = ranked.slice(0, 5);
+  const you = shown.some((p) => p.id === me.id) ? null : me;
+  return (
+    <Centered>
+      <Heading>{rank === 1 && !tied ? 'You won' : rank === 1 ? 'You tied for the win' : `You ${tied ? 'tied for' : 'finished'} ${ordinal(rank)}`}</Heading>
+      <p className="text-base text-muted-foreground">
+        {usd(me.score)} · {ordinal(rank)} of {g.players.length}
+      </p>
+      <ol className="divide-y rounded-md border bg-studio-900" aria-label="Top scores">
+        {shown.map((p) => (
+          <li key={p.id} className={cn('flex min-h-11 items-center gap-3 px-3 py-1.5', p.id === me.id && 'bg-studio-800 shadow-[inset_0_0_0_2px_var(--color-gold-bright)]')}>
+            <span className="w-6 text-right font-display text-lg text-muted-foreground">{rankOf(g.players, p.id)}</span>
+            <span className="min-w-0 flex-1 truncate font-ui text-base font-bold uppercase tracking-[0.04em]">{p.name}</span>
+            <span className="font-display text-lg">{usd(p.score)}</span>
+          </li>
+        ))}
+        {you && (
+          <li className="flex min-h-11 items-center gap-3 bg-studio-800 px-3 py-1.5 shadow-[inset_0_0_0_2px_var(--color-gold-bright)]">
+            <span className="w-6 text-right font-display text-lg text-muted-foreground">{rank}</span>
+            <span className="min-w-0 flex-1 truncate font-ui text-base font-bold uppercase tracking-[0.04em]">{you.name}</span>
+            <span className="font-display text-lg">{usd(you.score)}</span>
+          </li>
+        )}
+      </ol>
+    </Centered>
+  );
+}
+
+/* ---------- Daily Double ---------- */
+
+function DailyDoubleView({ me }: { me: Player }) {
+  const { gameState: g } = useGame();
+  const who = playerById(g, g.dailyDoublePlayerId);
+  const found = findActive(g);
+  const wagered = g.dailyDoubleWager !== null && g.dailyDoubleWager !== undefined;
+  if (who?.id !== me.id) {
+    return (
+      <Centered>
+        <Badge variant="dd" className="self-start">
+          Daily Double
+        </Badge>
+        <Heading>{who ? `${who.name} found it` : 'Daily Double'}</Heading>
+        <p className="text-base leading-snug text-muted-foreground">{who ? (wagered ? 'Listen to the clue. Only they answer.' : 'The host is setting their wager. You sit this one out.') : 'The host is choosing who found it.'}</p>
+      </Centered>
+    );
+  }
+  if (!wagered) {
+    return (
+      <Centered>
+        <Badge variant="dd" className="self-start">
+          Daily Double
+        </Badge>
+        <Heading>You found it</Heading>
+        <p className="text-base leading-snug text-muted-foreground">Tell the host your wager. You can wager up to {usd(ddMax(g, me))}.</p>
+      </Centered>
+    );
+  }
+  return (
+    <Centered>
+      <Badge variant="dd" className="self-start">
+        Daily Double · {usd(g.dailyDoubleWager ?? 0)}
+      </Badge>
+      <Heading>You are answering</Heading>
+      <p className="font-clue text-lg font-bold uppercase leading-snug [overflow-wrap:anywhere]">{found?.clue.question}</p>
+      <p className="text-base text-muted-foreground">Answer out loud. The host will judge.</p>
+    </Centered>
+  );
+}
+
+/* ---------- The phone ---------- */
 
 const PlayerView: React.FC = () => {
-  const { gameState, joinGame, rejoinAs, buzz, submitWager, submitFinalAnswer, currentPlayerId, isConnected } = useGame();
+  const { gameState: g, joinGame, rejoinAs, buzz, currentPlayerId, isConnected, notice, dismissNotice } = useGame();
   const [name, setName] = useState('');
-  // Use a dedicated state for forcing re-renders during countdown
-  const [, setTick] = useState(0);
-  const [showReconnectedMessage, setShowReconnectedMessage] = useState(false);
-  const [showDisconnectedPlayers, setShowDisconnectedPlayers] = useState(false);
+  const [q, setQ] = useState('');
+  const [showReconnected, setShowReconnected] = useState(false);
 
-  // Optimistic buzzer state — set immediately on tap, cleared on server response
+  // Optimistic buzzer state, set on tap and cleared when the server answers
   const [isPendingBuzz, setIsPendingBuzz] = useState(false);
   const pendingBuzzTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevBuzzerStatusRef = useRef<BuzzerStatus | undefined>(undefined);
-  
-  // Activate wake lock to prevent screen from sleeping
-  const { isActive: wakeLockActive, isSupported: wakeLockSupported } = useWakeLock();
-  
-  console.log('[PlayerView] Render - isConnected:', isConnected, 'currentPlayerId:', currentPlayerId);
 
-  // Input states
-  const [wagerInput, setWagerInput] = useState('');
-  const [answerInput, setAnswerInput] = useState('');
+  // Keep the screen awake while the game is open
+  useWakeLock();
 
-  // Always derive player state at top level
-  const player = currentPlayerId ? gameState.players.find(p => p.id === currentPlayerId) : undefined;
-  
-  // Show reconnected message when player reconnects
+  const player = currentPlayerId ? g.players.find((p) => p.id === currentPlayerId) : undefined;
+  const lockedUntil = player?.lockedOutUntil ?? 0;
+  useNow(lockedUntil > Date.now(), 50); // re-render until the penalty runs out
+  const isLockedOut = lockedUntil > Date.now();
+  const uid = React.useId();
+
   useEffect(() => {
     if (player && isConnected && localStorage.getItem('jeopardy_player_id') === player.id) {
-      // Check if we just reconnected (was disconnected before)
-      const wasDisconnected = sessionStorage.getItem('was_disconnected') === 'true';
-      if (wasDisconnected) {
-        setShowReconnectedMessage(true);
+      if (sessionStorage.getItem('was_disconnected') === 'true') {
+        setShowReconnected(true);
         sessionStorage.removeItem('was_disconnected');
-        setTimeout(() => setShowReconnectedMessage(false), 3000);
+        const t = setTimeout(() => setShowReconnected(false), 3000);
+        return () => clearTimeout(t);
       }
     }
   }, [player, isConnected]);
-  
-  // Track disconnection
+
   useEffect(() => {
-    if (!isConnected && currentPlayerId) {
-      sessionStorage.setItem('was_disconnected', 'true');
-    }
+    if (!isConnected && currentPlayerId) sessionStorage.setItem('was_disconnected', 'true');
   }, [isConnected, currentPlayerId]);
-  
-  // Calculate Penalty State
-  const now = Date.now();
-  const isLockedOut = player?.lockedOutUntil ? player.lockedOutUntil > now : false;
 
-  // Force re-render if locked out to update UI when time expires
+  // Clear the optimistic state and buzz the phone when the server confirms the outcome
   useEffect(() => {
-    if (isLockedOut) {
-        const interval = setInterval(() => {
-            setTick(t => t + 1);
-        }, 50); 
-        return () => clearInterval(interval);
-    }
-  }, [isLockedOut]);
-
-  // Clear optimistic state and haptics when the server confirms the outcome
-  useEffect(() => {
-    const prev = prevBuzzerStatusRef.current;
     const curr = player?.buzzerStatus;
     prevBuzzerStatusRef.current = curr;
-
     if (curr === BuzzerStatus.WINNER || curr === BuzzerStatus.LOSER) {
       if (pendingBuzzTimeoutRef.current) {
         clearTimeout(pendingBuzzTimeoutRef.current);
@@ -75,373 +302,190 @@ const PlayerView: React.FC = () => {
       }
       setIsPendingBuzz(false);
     }
-
-    // Haptic feedback
-    if (!player) return;
-    if (curr === BuzzerStatus.WINNER) {
-      if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([100, 50, 100]);
-    } else if (curr === BuzzerStatus.LOSER) {
-      if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(200);
-    } else if (curr === BuzzerStatus.ARMED) {
-      if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(50);
-    }
+    if (!player || typeof navigator === 'undefined' || !navigator.vibrate) return;
+    if (curr === BuzzerStatus.WINNER) navigator.vibrate([100, 50, 100]);
+    else if (curr === BuzzerStatus.LOSER) navigator.vibrate(200);
+    else if (curr === BuzzerStatus.ARMED) navigator.vibrate(50);
   }, [player?.buzzerStatus]);
 
-  // Cleanup safety-valve timeout on unmount
   useEffect(() => {
     return () => {
       if (pendingBuzzTimeoutRef.current) clearTimeout(pendingBuzzTimeoutRef.current);
     };
   }, []);
 
-  // Handle Join
-  const handleJoin = (e: React.FormEvent) => {
-    e.preventDefault();
-    console.log('[PlayerView] Join button clicked, name:', name);
-    if (name.trim()) {
-      console.log('[PlayerView] Calling joinGame with name:', name);
-      joinGame(name);
-    } else {
-      console.warn('[PlayerView] Name is empty, not joining');
-    }
-  };
-
-  // Handle Buzz — set optimistic state immediately, guard against double-emit
   const handleBuzz = () => {
     if (!player || isPendingBuzz) return;
     buzz(player.id);
     setIsPendingBuzz(true);
     if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(50);
-    // Safety valve: clear pending state if server never responds (e.g. disconnect)
+    // Safety valve: clear the pending state if the server never answers (e.g. a dropped connection)
     pendingBuzzTimeoutRef.current = setTimeout(() => setIsPendingBuzz(false), 2000);
   };
 
-  // Handle Wager Submit
-  const handleWagerSubmit = (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!player) return;
-      const amount = parseInt(wagerInput);
-      if (!isNaN(amount) && amount >= 0) {
-          submitWager(player.id, amount);
-      }
-  };
-
-  // Handle Final Answer Submit
-  const handleAnswerSubmit = (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!player) return;
-      submitFinalAnswer(player.id, answerInput);
-  };
-
-  // --- RENDER LOGIC ---
-
-  // 1. Join Screen
+  /* --- Join --- */
   if (!currentPlayerId) {
-    const disconnectedPlayers = gameState.players.filter(p => !p.isConnected);
-    const maxPlayers = gameState.maxPlayers || 6;
-    const connectedCount = gameState.players.filter(p => p.isConnected).length;
-    const isGameFull = connectedCount >= maxPlayers;
-    
+    const away = g.players.filter((p) => p.isConnected === false);
+    const online = g.players.length - away.length;
+    const list = away.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()));
     return (
-      <div className="h-full w-full bg-[#060CE9] flex flex-col items-center justify-center p-6 text-white">
-        <h1 className="text-4xl font-serif text-[#FFCC00] mb-8 drop-shadow-md">Jeopardy!</h1>
-        
-        {/* Connection Status Indicator */}
-        <div className="mb-4 flex items-center gap-2">
-          <div className={`w-3 h-3 rounded-full ${isConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
-          <span className="text-sm">{isConnected ? 'Connected' : 'Connecting to server...'}</span>
-        </div>
-        
-        {/* Player Count */}
-        <div className="mb-4 text-sm opacity-75">
-          {connectedCount}/{maxPlayers} players in game
-          {isGameFull && <span className="ml-2 text-red-400 font-bold">(GAME FULL)</span>}
-        </div>
-        
-        {/* Disconnected Players List */}
-        {disconnectedPlayers.length > 0 && (
-          <div className="mb-6 w-full max-w-sm">
-            <button
-              onClick={() => setShowDisconnectedPlayers(!showDisconnectedPlayers)}
-              className="w-full bg-white/10 hover:bg-white/20 p-3 rounded font-bold text-sm mb-2 flex items-center justify-between"
-            >
-              <span>Rejoin as existing player</span>
-              <svg xmlns="http://www.w3.org/2000/svg" className={`h-5 w-5 transition-transform ${showDisconnectedPlayers ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-            
-            {showDisconnectedPlayers && (
-              <div className="bg-white/10 rounded p-3 space-y-2 max-h-48 overflow-y-auto">
-                {disconnectedPlayers.map(p => (
-                  <button
-                    key={p.id}
-                    onClick={() => rejoinAs(p.id)}
-                    className="w-full bg-white/20 hover:bg-white/30 p-3 rounded text-left flex items-center justify-between group"
-                  >
-                    <div className="flex items-center gap-3">
-                      {p.avatar && <img src={p.avatar} alt={p.name} className="w-8 h-8 rounded-full" />}
-                      <div>
-                        <div className="font-bold">{p.name}</div>
-                        <div className="text-xs opacity-75">${p.score}</div>
-                      </div>
-                    </div>
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        
-        <form onSubmit={handleJoin} className="w-full max-w-sm flex flex-col gap-4">
-          <label className="text-lg font-bold">Enter your Name</label>
-          <input 
-            type="text" 
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="p-4 rounded text-black text-xl font-bold uppercase text-center"
-            placeholder="NICKNAME"
-            maxLength={10}
-          />
-          <button 
-            type="submit" 
-            disabled={!isConnected || !name.trim() || isGameFull}
-            className="bg-[#FFCC00] text-[#060CE9] p-4 rounded font-bold text-xl uppercase shadow-lg active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isGameFull ? 'Game Full' : 'Join Game'}
-          </button>
-          {isGameFull && !isConnected && (
-            <p className="text-sm text-red-400 text-center">Cannot join - game has reached maximum player limit</p>
+      <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-studio-900 px-4">
+          <span className="font-ui text-lg font-bold uppercase tracking-[0.06em]">Jeopardy Pro</span>
+          <span className={cn('flex items-center gap-1.5 text-[0.8125rem]', isConnected ? 'text-ok' : 'text-warn')} role="status">
+            <span className={cn('size-2.5 rounded-full', isConnected ? 'bg-ok' : 'bg-warn')} aria-hidden />
+            {isConnected ? 'Connected' : 'Connecting to the server'}
+          </span>
+        </header>
+        <Centered className="justify-start pt-6">
+          <Heading>Join the game</Heading>
+          <p className="-mt-2 text-base text-muted-foreground">
+            {online} {online === 1 ? 'player' : 'players'} in the game
+          </p>
+          {notice && (
+            <p role="alert" className="flex items-start justify-between gap-3 rounded-md border border-bad/60 bg-incorrect/20 px-3 py-2 text-[0.9375rem] leading-snug">
+              <span className="min-w-0">{notice}</span>
+              <button type="button" onClick={dismissNotice} className="shrink-0 cursor-pointer font-ui text-base font-bold uppercase tracking-[0.06em] underline underline-offset-4">
+                Dismiss
+              </button>
+            </p>
           )}
-        </form>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim()) joinGame(name.trim());
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor={`${uid}-name`}>Your name</Label>
+              <Input id={`${uid}-name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} autoComplete="off" className="h-14 text-xl" />
+            </div>
+            <Button size="lg" className="w-full" type="submit" disabled={!isConnected || !name.trim()}>
+              Join game
+            </Button>
+          </form>
+          {away.length > 0 && (
+            <section aria-label="Rejoin an existing player">
+              <h3 className="mb-1.5 font-ui text-base font-bold uppercase tracking-[0.06em] text-studio-200">Dropped out? Rejoin as</h3>
+              {away.length > 6 && (
+                <div className="relative mb-2">
+                  <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find your name" aria-label="Find your name" className="pl-10" />
+                </div>
+              )}
+              <ul className="max-h-72 divide-y overflow-y-auto rounded-md border bg-studio-900">
+                {list.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      disabled={!isConnected}
+                      className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-left hover:bg-studio-800 disabled:cursor-default disabled:opacity-60"
+                      onClick={() => rejoinAs(p.id)}
+                    >
+                      <span className="line-clamp-2 min-w-0 font-ui text-base font-bold uppercase leading-tight tracking-[0.04em] [overflow-wrap:anywhere]">{p.name}</span>
+                      <span className="shrink-0 font-display text-lg text-white">{usd(p.score)}</span>
+                    </button>
+                  </li>
+                ))}
+                {list.length === 0 && <li className="px-3 py-4 text-[0.9375rem] text-muted-foreground">No name matches “{q}”.</li>}
+              </ul>
+            </section>
+          )}
+        </Centered>
       </div>
     );
   }
 
+  /* --- Waiting for the server to find this player --- */
   if (!player) {
     return (
-      <div className="h-full w-full bg-[#060CE9] flex flex-col items-center justify-center text-white relative">
-        <div className="animate-spin text-4xl">⏳</div>
-        <p className="mt-4 font-bold">Connecting...</p>
-        <button
-          onClick={() => window.location.reload()}
-          className="absolute top-4 right-4 bg-white/10 hover:bg-white/20 active:bg-white/30 text-white p-3 rounded-full transition-colors"
-          title="Refresh page"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-        </button>
+      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-4 bg-background p-6 text-center text-foreground">
+        <Heading>Connecting</Heading>
+        <p className="max-w-xs text-base leading-snug text-muted-foreground">Looking for your seat in the game. If this takes more than a few seconds, refresh to join again.</p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          <RefreshCwIcon /> Refresh
+        </Button>
       </div>
     );
   }
 
-  // --- FINAL JEOPARDY MODES ---
-  if (gameState.round === 'FINAL_JEOPARDY') {
-      
-      // Phase 1: Wager
-      if (gameState.phase === GamePhase.BOARD) {
-          if (player.wager !== undefined) {
-              return (
-                  <div className="h-full w-full bg-indigo-900 flex flex-col items-center justify-center text-white p-6">
-                      <h2 className="text-3xl font-bold mb-4">Wager Locked</h2>
-                      <p className="text-5xl font-mono text-[#FFCC00]">${player.wager}</p>
-                      <p className="mt-8 animate-pulse text-gray-300">Waiting for other players...</p>
-                  </div>
-              );
-          }
-          return (
-              <div className="h-full w-full bg-indigo-900 flex flex-col items-center justify-center text-white p-6">
-                  <h2 className="text-2xl font-bold mb-2 uppercase tracking-widest text-[#FFCC00]">Final Jeopardy</h2>
-                  <p className="mb-8 text-center opacity-80">Enter your wager. Max: ${Math.max(0, player.score)}</p>
-                  <form onSubmit={handleWagerSubmit} className="w-full max-w-xs flex flex-col gap-4">
-                      <input 
-                          type="number" 
-                          value={wagerInput}
-                          onChange={(e) => setWagerInput(e.target.value)}
-                          max={Math.max(0, player.score)}
-                          min={0}
-                          className="p-4 rounded text-black text-3xl font-bold text-center"
-                          placeholder="$0"
-                          autoFocus
-                      />
-                      <button type="submit" className="bg-[#FFCC00] text-[#060CE9] p-4 rounded font-bold text-xl uppercase shadow-lg">
-                          Lock Wager
-                      </button>
-                  </form>
-              </div>
-          );
-      }
+  const control = g.controlPlayerId === player.id && g.showControl !== false;
+  const rank = rankOf(g.players, player.id);
+  const missed = (g.missedPlayerIds ?? []).includes(player.id);
+  const answering = playerById(g, g.activePlayerId);
+  const penaltySeconds = Math.round(g.earlyBuzzPenaltyDuration / 100) / 10;
+  const isFinalRound = g.round === 'FINAL_JEOPARDY';
 
-      // Phase 2: Answer
-      if (gameState.phase === GamePhase.CLUE) {
-          if (player.finalAnswer !== undefined) {
-               return (
-                  <div className="h-full w-full bg-indigo-900 flex flex-col items-center justify-center text-white p-6">
-                      <h2 className="text-3xl font-bold mb-4">Answer Locked</h2>
-                      <p className="text-2xl font-serif italic text-[#FFCC00] text-center">"{player.finalAnswer}"</p>
-                      <p className="mt-8 animate-pulse text-gray-300">Good Luck!</p>
-                  </div>
-              );
-          }
-          return (
-              <div className="h-full w-full bg-indigo-900 flex flex-col items-center justify-center text-white p-6">
-                  <h2 className="text-2xl font-bold mb-4 uppercase tracking-widest text-[#FFCC00]">Your Answer</h2>
-                  <form onSubmit={handleAnswerSubmit} className="w-full max-w-sm flex flex-col gap-4">
-                      <textarea 
-                          value={answerInput}
-                          onChange={(e) => setAnswerInput(e.target.value)}
-                          className="p-4 rounded text-black text-xl font-serif text-center min-h-[150px]"
-                          placeholder="What is..."
-                          autoFocus
-                      />
-                      <button type="submit" className="bg-green-500 text-white p-4 rounded font-bold text-xl uppercase shadow-lg">
-                          Submit Answer
-                      </button>
-                  </form>
-              </div>
-          );
-      }
-
-      // Phase 3: Reveal
-      if (gameState.phase === GamePhase.FINAL_REVEAL) {
-          return (
-              <div className="h-full w-full bg-[#060CE9] flex flex-col items-center justify-center text-white p-6">
-                  <h2 className="text-4xl font-serif font-bold text-[#FFCC00] mb-8">Look at the Board</h2>
-                  <div className="animate-bounce text-6xl">👀</div>
-              </div>
-          );
-      }
-  }
-
-  // --- STANDARD GAMEPLAY ---
-  
-  // Dynamic Styles
-  let buttonColor = "bg-gray-400 text-white";
-  let buttonText = "LOCKED";
-  let buttonEffect = "";
-  let isDisabled = true;
-
-  // OVERRIDE FOR DAILY DOUBLE
-  if (gameState.phase === GamePhase.DAILY_DOUBLE) {
-      buttonColor = "bg-[#060CE9] text-[#FFCC00] border-[#FFCC00]";
-      buttonText = "DAILY DOUBLE";
-      isDisabled = true;
+  let view: React.ReactNode;
+  if (g.phase === GamePhase.GAME_OVER) {
+    view = <OverView me={player} />;
+  } else if (isFinalRound && (g.phase === GamePhase.BOARD || g.phase === GamePhase.CLUE)) {
+    view = <FinalView key={g.phase} me={player} />;
+  } else if (isFinalRound && g.phase === GamePhase.FINAL_REVEAL) {
+    view = <RevealView me={player} />;
+  } else if (g.phase === GamePhase.DAILY_DOUBLE) {
+    view = <DailyDoubleView me={player} />;
+  } else if (g.phase === GamePhase.ROUND_END) {
+    view = (
+      <Centered>
+        <Heading>Round over</Heading>
+        <p className="text-base leading-snug text-muted-foreground">The host will start the next round. Look at the board.</p>
+      </Centered>
+    );
+  } else if (g.phase === GamePhase.BOARD || !g.activeClueId) {
+    view = (
+      <Centered>
+        <Heading>{control ? 'You pick next' : 'Waiting for a clue'}</Heading>
+        <p className="text-base leading-snug text-muted-foreground">{control ? 'Tell the host which clue you want.' : 'The host will pick the next clue from the board.'}</p>
+        {control && (
+          <Badge className="self-start">
+            <FlagIcon aria-hidden /> In control
+          </Badge>
+        )}
+      </Centered>
+    );
+  } else if (!isConnected) {
+    view = <BuzzPad state="offline" hint="Your device lost its connection. It will rejoin on its own." />;
+  } else if (player.buzzerStatus === BuzzerStatus.WINNER) {
+    view = <BuzzPad state="winner" hint="Answer out loud. The host will judge." />;
   } else if (isLockedOut) {
-      buttonColor = "bg-yellow-400 border-yellow-600 text-black shadow-[0_0_30px_rgba(250,204,21,0.5)]";
-      buttonText = "PENALTY";
-      isDisabled = true;
+    view = <BuzzPad state="locked" hint={`You buzzed before the buzzers opened. Back in ${((lockedUntil - Date.now()) / 1000).toFixed(1)} s.`} />;
   } else if (isPendingBuzz) {
-      // Optimistic state: buzz sent, awaiting server confirmation
-      buttonColor = "bg-amber-400 border-amber-600 text-black";
-      buttonText = "BUZZED!";
-      buttonEffect = "animate-pulse";
-      isDisabled = true;
+    view = <BuzzPad state="sent" hint="Waiting for the server to confirm." />;
+  } else if (player.buzzerStatus === BuzzerStatus.LOSER) {
+    view = missed ? (
+      <BuzzPad state="out" hint="You already answered this clue. Others can still try." />
+    ) : (
+      <BuzzPad state="slow" hint={`${answering?.name ?? 'Someone'} buzzed first. You can try again if they miss.`} />
+    );
+  } else if (player.buzzerStatus === BuzzerStatus.ARMED) {
+    view = <BuzzPad state="armed" onPress={handleBuzz} hint="Buzzers are open. Tap anywhere on the pad." />;
+  } else if (player.buzzerStatus === BuzzerStatus.LOCKED) {
+    view = <BuzzPad state="waiting" onPress={handleBuzz} hint={`The host is reading the clue. Pressing early locks you out for ${penaltySeconds} ${penaltySeconds === 1 ? 'second' : 'seconds'}.`} />;
   } else {
-      switch(player.buzzerStatus) {
-        case BuzzerStatus.IDLE:
-             buttonColor = "bg-gray-600 text-white";
-             buttonText = "WAITING";
-             isDisabled = true;
-             break;
-        case BuzzerStatus.LOCKED:
-             if (gameState.activeClueId) {
-                 buttonColor = "bg-gray-600 active:bg-gray-700 text-white";
-                 buttonText = "LISTEN";
-                 isDisabled = false;
-             } else {
-                 buttonColor = "bg-gray-600 text-white";
-                 buttonText = "WAITING";
-                 isDisabled = true;
-             }
-             break;
-        case BuzzerStatus.ARMED:
-          buttonColor = "bg-green-500 animate-pulse text-white";
-          buttonText = "BUZZ!";
-          buttonEffect = "active:scale-95 active:bg-green-600";
-          isDisabled = false;
-          break;
-        case BuzzerStatus.WINNER:
-          buttonColor = "bg-[#060CE9] text-white";
-          buttonText = "ANSWER NOW!";
-          buttonEffect = "animate-bounce";
-          isDisabled = false;
-          break;
-        case BuzzerStatus.LOSER:
-          buttonColor = "bg-red-600 text-white";
-          buttonText = "TOO SLOW";
-          isDisabled = true;
-          break;
-      }
+    view = <BuzzPad state="waiting" hint="Waiting for the host." />;
   }
 
   return (
-    <div className="h-full w-full bg-gray-900 flex flex-col text-white relative">
-      {/* Reconnection Success Banner */}
-      {showReconnectedMessage && (
-        <div className="absolute top-0 left-0 right-0 z-50 bg-green-500 text-white px-4 py-3 text-center font-bold shadow-lg animate-[slideDown_0.3s_ease-out]">
-          ✓ Reconnected! Welcome back, {player.name}
+    <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
+      {!isConnected && <Banner tone="bad">Connection lost. Reconnecting…</Banner>}
+      {isConnected && showReconnected && <Banner tone="ok">Reconnected. Welcome back, {player.name}</Banner>}
+      <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-studio-900 px-4">
+        <div className="min-w-0">
+          <h1 className="truncate font-ui text-lg font-bold uppercase leading-none tracking-[0.06em]" title={player.name}>
+            {player.name}
+          </h1>
+          <p className="mt-1 flex items-center gap-1.5 text-[0.8125rem] leading-none text-muted-foreground">
+            {control && <FlagIcon className="size-3.5 text-gold-bright" aria-label="In control" />}
+            Rank {rank} of {g.players.length}
+          </p>
         </div>
-      )}
-      
-      {/* Connection Status Warning */}
-      {!isConnected && (
-        <div className="absolute top-0 left-0 right-0 z-50 bg-red-500 text-white px-4 py-3 text-center font-bold shadow-lg animate-pulse">
-          ⚠ Connection Lost - Attempting to reconnect...
-        </div>
-      )}
-      
-      {/* Header Info */}
-      <div className="p-4 bg-gray-800 flex justify-between items-center border-b border-gray-700">
-        <div>
-          <h2 className="text-xl font-bold font-serif italic text-white">{player.name}</h2>
-          <span className="text-xs text-gray-400">Rank: #1</span>
-        </div>
-        <div className={`text-3xl font-mono font-bold ${player.score < 0 ? 'text-red-400' : 'text-[#FFCC00]'}`}>
-          ${player.score}
-        </div>
-      </div>
-
-      {/* Main Action Area */}
-      <div className="flex-1 flex flex-col items-center justify-center p-6 gap-8">
-        
-        {/* Status Message */}
-        <div className="text-center h-16 flex items-center justify-center">
-             <h3 className="text-2xl font-bold uppercase tracking-widest text-white/80">{
-               gameState.phase === GamePhase.DAILY_DOUBLE ? "Waiting for Host..." :
-               isLockedOut ? "PENALTY!" :
-               isPendingBuzz ? "Buzzing..." :
-               gameState.phase === GamePhase.BOARD ? "Look at the Board" :
-               player.buzzerStatus === BuzzerStatus.WINNER ? "IT'S YOU!" :
-               player.buzzerStatus === BuzzerStatus.ARMED ? "GO GO GO!" :
-               "Wait..."
-             }</h3>
-        </div>
-
-        {/* THE BIG BUTTON */}
-        <button 
-          className={`
-            w-48 h-48 md:w-64 md:h-64 rounded-full border-8 border-white/20 shadow-[0_0_50px_rgba(0,0,0,0.5)]
-            flex flex-col items-center justify-center text-2xl md:text-3xl font-bold tracking-wider
-            transition-all duration-100 select-none touch-manipulation
-            ${buttonColor} ${buttonEffect}
-          `}
-          onTouchStart={(e) => { e.preventDefault(); if (!isDisabled) handleBuzz(); }}
-          onMouseDown={(e) => { if (!isDisabled) handleBuzz(); }}
-          disabled={isDisabled}
-        >
-          <span>{buttonText}</span>
-          {isLockedOut && (
-            <div className="text-xl md:text-2xl mt-1 font-mono font-black">
-              {(Math.max(0, player.lockedOutUntil! - now) / 1000).toFixed(1)}s
-            </div>
-          )}
-        </button>
-
-      </div>
+        <span className={cn('shrink-0 font-display text-2xl leading-none', player.score < 0 ? 'text-incorrect-bright' : 'text-white')} aria-label={`Your score ${usd(player.score)}`}>
+          {usd(player.score)}
+        </span>
+      </header>
+      {view}
     </div>
   );
 };

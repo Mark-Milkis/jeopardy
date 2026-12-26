@@ -7,6 +7,9 @@ interface GameContextType {
   gameState: GameState;
   isConnected: boolean;
   currentPlayerId: string | null;
+  // Last server-side refusal (name taken, player not found...). Screens show it inline instead of an alert.
+  notice: string | null;
+  dismissNotice: () => void;
   // Player Actions
   joinGame: (name: string, gameId?: string) => void;
   rejoinAs: (playerId: string, gameId?: string) => void;
@@ -21,7 +24,8 @@ interface GameContextType {
   cancelBuzz: () => void; // Reset active buzzer without penalty
   updateScore: (playerId: string, delta: number) => void;
   skipClue: () => void;
-  resetGame: () => void;
+  returnToBoard: () => void; // Undo opening a clue nobody has answered yet
+  resetGame: (keepPlayers?: boolean) => void;
   startDoubleJeopardy: () => void;
   startFinalJeopardy: () => void;
   startJeopardy: () => void;
@@ -107,7 +111,7 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
   const [gameState, setGameState] = useState<GameState>({
     phase: GamePhase.BOARD,
     round: 'JEOPARDY',
-    categories: INITIAL_CATEGORIES,
+    categories: [],
     activeClueId: null,
     buzzersOpen: false,
     activePlayerId: null,
@@ -119,6 +123,8 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
   });
 
   const [isConnected, setIsConnected] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(() => {
     // Try to restore player ID from localStorage on mount
     return localStorage.getItem(STORAGE_KEYS.PLAYER_ID) || null;
@@ -259,25 +265,25 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     // Join failed notification
     socket.on('player:joinFailed', ({ reason }) => {
       console.error('Failed to join game:', reason);
-      alert(`Failed to join game: ${reason}`);
+      setNotice(`Could not join: ${reason}`);
     });
     
     // Rejoin failed notification
     socket.on('player:rejoinFailed', ({ reason }) => {
       console.error('Failed to rejoin as player:', reason);
-      alert(`Failed to rejoin: ${reason}`);
+      setNotice(`Could not rejoin: ${reason}`);
     });
     
     // Host add player failed
     socket.on('host:addPlayerFailed', ({ reason }) => {
       console.error('Failed to add player:', reason);
-      alert(`Failed to add player: ${reason}`);
+      setNotice(`Could not add the player: ${reason}`);
     });
     
     // Host rename player failed
     socket.on('host:renamePlayerFailed', ({ playerId, reason }) => {
       console.error('Failed to rename player:', playerId, reason);
-      alert(`Failed to rename player: ${reason}`);
+      setNotice(`Could not rename the player: ${reason}`);
     });
 
     return () => {
@@ -372,11 +378,16 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     socketRef.current.emit('host:skipClue', { gameId: currentGameId });
   }, [currentGameId]);
 
-  const resetGame = useCallback(() => {
+  const returnToBoard = useCallback(() => {
+    if (!socketRef.current) return;
+    socketRef.current.emit('host:returnToBoard', { gameId: currentGameId });
+  }, [currentGameId]);
+
+  const resetGame = useCallback((keepPlayers = false) => {
     if (!socketRef.current) return;
     // Clear any loaded game categories
     loadedGameCategoriesRef.current = null;
-    socketRef.current.emit('host:resetGame', { gameId: currentGameId });
+    socketRef.current.emit('host:resetGame', { gameId: currentGameId, keepPlayers });
   }, [currentGameId]);
 
   const startDoubleJeopardy = useCallback(() => {
@@ -558,6 +569,8 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     <GameContext.Provider value={{
       gameState,
       isConnected,
+      notice,
+      dismissNotice,
       currentPlayerId,
       joinGame,
       rejoinAs,
@@ -571,6 +584,7 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
       cancelBuzz,
       updateScore,
       skipClue,
+      returnToBoard,
       resetGame,
       startDoubleJeopardy,
       startFinalJeopardy,

@@ -47,7 +47,10 @@ function createDefaultGameState(gameId = 'default') {
     earlyBuzzPenaltyDuration: 3000,
     dailyDoublePlayerId: null,
     dailyDoubleWager: null,
-    maxPlayers: 6, // Default max players
+    showScoresOnBoard: false, // Host setting: show the score strip on the audience board
+    showControl: true,        // Host setting: show who has control of the board
+    controlPlayerId: null,    // Last player to answer correctly (picks the next clue)
+    missedPlayerIds: [],      // Players who answered the current clue incorrectly (display only)
     armTimestamp: null,   // Server time when buzzers were last armed
     pendingWinner: null,  // { playerId, effectiveBuzzTime } during arbitration window
   };
@@ -105,15 +108,6 @@ module.exports = function(io) {
       
       // If playerName provided, add player to game
       if (playerName) {
-        // Check max players limit (count all players, not just connected)
-        if (game.players.length >= game.maxPlayers) {
-          socket.emit('player:joinFailed', { 
-            reason: `Game is full (${game.maxPlayers} players maximum)` 
-          });
-          socket.emit('gameState:update', game);
-          return;
-        }
-        
         // Check for duplicate names (case-insensitive, only among connected players)
         const nameExists = game.players.some(p => 
           p.name.toLowerCase() === playerName.toLowerCase() && p.isConnected
@@ -341,6 +335,7 @@ module.exports = function(io) {
       game.activePlayerId = null;
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
+      game.missedPlayerIds = [];
       game.armTimestamp = null;
       game.pendingWinner = null;
 
@@ -445,10 +440,14 @@ module.exports = function(io) {
       // Phase transition based on judgment
       if (game.round === 'FINAL_JEOPARDY') {
         player.isFinalAnswerJudged = true;
+        player.finalAnswerCorrect = correct;
         // Stay in FINAL_REVEAL
       } else {
         // Normal gameplay
         if (correct) {
+          game.controlPlayerId = player.id;
+          game.missedPlayerIds = [];
+
           // Mark clue completed and return to board
           game.categories.forEach(cat => {
             cat.clues.forEach(c => {
@@ -468,6 +467,7 @@ module.exports = function(io) {
           });
         } else {
           // Wrong answer - reopen buzzers
+          if (!game.missedPlayerIds.includes(player.id)) game.missedPlayerIds.push(player.id);
           player.buzzerStatus = BuzzerStatus.LOSER;
           game.buzzersOpen = true;
           game.activePlayerId = null;
@@ -529,6 +529,30 @@ module.exports = function(io) {
       broadcastGameState(io, gameId);
     });
     
+    // Host: undo opening a clue nobody has answered yet. Nothing is marked as played.
+    socket.on('host:returnToBoard', ({ gameId }) => {
+      const game = getGame(gameId);
+      if (game.round === 'FINAL_JEOPARDY') return;
+      if (game.phase !== GamePhase.CLUE && game.phase !== GamePhase.DAILY_DOUBLE) return;
+
+      game.phase = GamePhase.BOARD;
+      game.activeClueId = null;
+      game.buzzersOpen = false;
+      game.activePlayerId = null;
+      game.dailyDoublePlayerId = null;
+      game.dailyDoubleWager = null;
+      game.missedPlayerIds = [];
+      game.armTimestamp = null;
+      game.pendingWinner = null;
+
+      game.players.forEach(p => {
+        p.buzzerStatus = BuzzerStatus.IDLE;
+        p.lockedOutUntil = 0;
+      });
+
+      broadcastGameState(io, gameId);
+    });
+
     socket.on('host:setDailyDoubleConfig', ({ gameId, playerId, wager }) => {
       const game = getGame(gameId);
       game.dailyDoublePlayerId = playerId;
@@ -557,6 +581,8 @@ module.exports = function(io) {
         });
       });
       
+      if (player) game.controlPlayerId = player.id; // The Daily Double player keeps control either way
+
       game.phase = GamePhase.BOARD;
       game.activeClueId = null;
       game.dailyDoublePlayerId = null;
@@ -576,6 +602,8 @@ module.exports = function(io) {
       game.activePlayerId = null;
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
+      game.controlPlayerId = null;
+      game.missedPlayerIds = [];
       
       game.players.forEach(p => {
         p.buzzerStatus = BuzzerStatus.IDLE;
@@ -584,6 +612,7 @@ module.exports = function(io) {
           p.wager = undefined;
           p.finalAnswer = undefined;
           p.isFinalAnswerJudged = false;
+          p.finalAnswerCorrect = undefined;
         }
       });
       
@@ -623,6 +652,8 @@ module.exports = function(io) {
         if (game.activePlayerId === playerId) {
           game.activePlayerId = null;
         }
+        if (game.controlPlayerId === playerId) game.controlPlayerId = null;
+        game.missedPlayerIds = game.missedPlayerIds.filter(id => id !== playerId);
         
         console.log(`Player ${removedPlayer.name} (${playerId}) removed from game ${gameId}`);
         broadcastGameState(io, gameId);
@@ -667,14 +698,6 @@ module.exports = function(io) {
     socket.on('host:addPlayer', ({ gameId, playerName }) => {
       const game = getGame(gameId);
       
-      // Check max players limit
-      if (game.players.length >= game.maxPlayers) {
-        socket.emit('host:addPlayerFailed', { 
-          reason: `Game is full (${game.maxPlayers} players maximum)` 
-        });
-        return;
-      }
-      
       // Check for duplicate names (case-insensitive)
       const nameExists = game.players.some(p => 
         p.name.toLowerCase() === playerName.toLowerCase()
@@ -704,8 +727,26 @@ module.exports = function(io) {
       broadcastGameState(io, gameId);
     });
     
-    socket.on('host:resetGame', ({ gameId }) => {
+    socket.on('host:resetGame', ({ gameId, keepPlayers = false }) => {
+      const previous = getGame(gameId);
       const newGame = createDefaultGameState(gameId);
+      // Board and buzzer settings belong to the host, not to one game
+      newGame.showScoresOnBoard = previous.showScoresOnBoard;
+      newGame.showControl = previous.showControl;
+      newGame.earlyBuzzPenaltyDuration = previous.earlyBuzzPenaltyDuration;
+      if (keepPlayers) {
+        // New game, same room: scores and answers clear, everyone stays connected
+        newGame.players = previous.players.map(p => ({
+          id: p.id,
+          name: p.name,
+          score: 0,
+          buzzerStatus: BuzzerStatus.IDLE,
+          avatar: p.avatar,
+          lockedOutUntil: 0,
+          isConnected: p.isConnected,
+          socketId: p.socketId
+        }));
+      }
       games.set(gameId, newGame);
       console.log(`Game ${gameId} reset`);
       broadcastGameState(io, gameId);

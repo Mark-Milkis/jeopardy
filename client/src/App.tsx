@@ -2,6 +2,7 @@ import React from 'react';
 import { HashRouter, Routes, Route, Link, Outlet, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRightIcon, LibraryIcon, PencilIcon, TvIcon } from 'lucide-react';
 import { createRoom, GameProvider } from './services/gameService';
+import { useWakeLock } from './hooks/useWakeLock';
 import BoardView from './components/BoardView';
 import PlayerView from './components/PlayerView';
 import HostView from './components/HostView';
@@ -97,9 +98,20 @@ function NewRoom({ screen }: { screen: 'lab' | 'host' }) {
   </main>;
 }
 
-function Room({ role }: { role: 'host' | 'board' | 'player' }) {
+function AwakeOutlet() {
+  useWakeLock();
+  return <Outlet />;
+}
+
+function Room({ role, keepAwake }: { role: 'host' | 'board' | 'player'; keepAwake?: boolean }) {
   const { code } = useParams();
-  return <GameProvider key={`${role}:${code}`} roomId={code} role={role}><Outlet /></GameProvider>;
+  // The lab embeds a real host route in an iframe alongside its simulated players.
+  const awake = keepAwake && window.top === window;
+  return (
+    <GameProvider key={`${role}:${code}`} roomId={code} role={role}>
+      {awake ? <AwakeOutlet /> : <Outlet />}
+    </GameProvider>
+  );
 }
 
 const library = (
@@ -120,8 +132,8 @@ export default function App() {
         <Route path="/host" element={<NewRoom screen="host" />} />
         <Route element={<GameProvider><Outlet /></GameProvider>}>{library}</Route>
         <Route path="/board/:code" element={<Room role="board" />}><Route index element={<BoardView />} /></Route>
-        <Route path="/play/:code" element={<Room role="player" />}><Route index element={<PlayerView />} /></Route>
-        <Route path="/host/:code" element={<Room role="host" />}>
+        <Route path="/play/:code" element={<Room role="player" keepAwake />}><Route index element={<PlayerView />} /></Route>
+        <Route path="/host/:code" element={<Room role="host" keepAwake />}>
           <Route index element={<HostView />} />
           {library}
         </Route>

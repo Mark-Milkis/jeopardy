@@ -33,10 +33,9 @@ Choose **Host a game**. Every new room gets its own four-digit code, including a
 
 **Cast the board, not the host screen.** Before loading clues, the board shows the code, QR link and live roster. Players scan the QR or enter the code on home, then choose a name. The screenshot shows an example address.
 
-On HTTPS or localhost, the player and host screens request a screen wake lock while visible. The audience board does not. The browser or device can still deny the request, for example in battery saver mode.
-
 ![Board lobby with a QR code and three connected players](screens/lobby.png)
 
+- On HTTPS or localhost, the visible player and host rooms request a screen wake lock. The host keeps it while browsing, previewing, or editing games in the room. The audience board, standalone library, and multiplayer lab do not request it. The browser or device can still deny the request, for example in battery saver mode.
 - **Invite** shows the QR and **Lock game**. Players can join mid-game until locked. A returning player on their original browser can reconnect even when locked. When unlocked, players can also claim disconnected seats by name. Use separate browser profiles or devices for different players in the same room.
 - The code is not a host credential. The browser remembers a private host key per room. Reopen the same host URL in that browser, or use **Invite → Add another host device** to share a private link with a trusted co-host. Never project this link. Only hosts receive clue answers over Socket.IO. The separate game library and editor are still public; use a trusted network.
 - Set `PUBLIC_URL` on the server to the site's full HTTP(S) base URL for QR links. Otherwise links use the current site, replacing localhost with a detected private IPv4 address and keeping the frontend port. For phones, use the same Wi-Fi and allow access to that port. On a machine with several network adapters, set `PUBLIC_URL` explicitly if detection picks the wrong one. Never expose Vite to the public internet.

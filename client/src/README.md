@@ -46,6 +46,8 @@ npm run preview    # Preview production build
 npm run typecheck  # tsc --noEmit
 ```
 
+To check the host wake lock across the library, preview, and editor, run `python client/tests/host_wake_lock.py VITE_URL` from the repository root with both dev servers running. Use Vite's localhost URL. This optional browser test needs Python Playwright and Chrome; it uses a real room and native wake lock but supplies local game fixtures.
+
 ## Design system
 
 Styling is Tailwind 4 (through `@tailwindcss/vite`) with shadcn/ui components restyled to the app's look. Tokens, the self-hosted fonts and the `paper` surface for forms live in `index.css`; components are in `components/ui/` (primitives), `components/jeopardy/` (TV board, clue and buzzer pieces) and `components/host/` (host panels). The palette, type roles, layout rules and the "any number of players" rules are in [`/DESIGN.md`](../../DESIGN.md).

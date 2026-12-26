@@ -11,7 +11,6 @@ import { useNow } from '@/hooks/useMedia';
 import { useGame } from '../services/gameService';
 import { BuzzerStatus, GamePhase } from '../types';
 import type { Player } from '../types';
-import { useWakeLock } from '../hooks/useWakeLock';
 import { BuzzPad } from './jeopardy/buzzer';
 import { ddMax, finalClue, findActive, hasAnswer, hasWager, isTied, maxFinalWager, ordinal, playerById, rankOf, sortedByScore, usd } from '../utils/game';
 
@@ -295,9 +294,6 @@ const PlayerView: React.FC = () => {
   const [isPendingBuzz, setIsPendingBuzz] = useState(false);
   const pendingBuzzTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevBuzzerStatusRef = useRef<BuzzerStatus | undefined>(undefined);
-
-  // Keep the screen awake while the game is open
-  useWakeLock();
 
   const player = currentPlayerId ? g.players.find((p) => p.id === currentPlayerId) : undefined;
   const lockedUntil = player?.lockedOutUntil ?? 0;

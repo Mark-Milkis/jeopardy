@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, LoadingState, Page } from './admin/Page';
+import { useLibraryRoot } from '@/services/gameService';
 
 interface Season {
   id: string;
@@ -15,6 +16,7 @@ interface Season {
 }
 
 const SeasonsView: React.FC = () => {
+  const root = useLibraryRoot();
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,8 +51,8 @@ const SeasonsView: React.FC = () => {
       subtitle="Browse all seasons and select a game to host."
       actions={
         <Button asChild variant="outline">
-          <Link to="/">
-            <ArrowLeftIcon /> Home
+          <Link to={root || '/'}>
+            <ArrowLeftIcon /> {root ? 'Back to host' : 'Home'}
           </Link>
         </Button>
       }
@@ -75,7 +77,7 @@ const SeasonsView: React.FC = () => {
             {seasons.map((season) => (
               <TableRow key={season.id} className={isCustomGamesSection(season) ? 'bg-secondary/25' : undefined}>
                 <TableCell data-label="Season" className="font-semibold">
-                  <Link to={`/seasons/${season.id}`} className="inline-flex min-h-11 items-center gap-2 font-ui text-lg font-bold uppercase tracking-[0.04em] text-gold-bright underline-offset-4 hover:underline">
+                  <Link to={`${root}/seasons/${season.id}`} className="inline-flex min-h-11 items-center gap-2 font-ui text-lg font-bold uppercase tracking-[0.04em] text-gold-bright underline-offset-4 hover:underline">
                     {isCustomGamesSection(season) && <StarIcon className="size-5 fill-gold-bright" aria-label="Your custom games" />}
                     {season.name}
                   </Link>

@@ -5,7 +5,7 @@ import { CheckIcon, TriangleAlertIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useGame } from '../services/gameService';
+import { useGame, useLibraryRoot } from '../services/gameService';
 import { ErrorState, LoadingState, StatusLine } from './admin/Page';
 
 interface GamePreviewModalProps {
@@ -26,6 +26,7 @@ type Cat = { name: string; comments?: string; clueCount: number };
 const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) => {
   const navigate = useNavigate();
   const { loadGameFromApi } = useGame();
+  const root = useLibraryRoot();
   const [gameData, setGameData] = useState<GameData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -60,8 +61,8 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
     try {
       setIsLoading(true);
       setLoadError(null);
-      await loadGameFromApi(gameId);
-      navigate('/host');
+      const code = await loadGameFromApi(gameId);
+      navigate(root || `/host/${code}`);
       onClose();
     } catch (err) {
       setLoadError(`Could not load the game: ${err instanceof Error ? err.message : 'Unknown error'}`);

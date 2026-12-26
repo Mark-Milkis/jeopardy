@@ -7,10 +7,10 @@ import { GamePhase } from '../types';
 import { finalStep } from '../utils/game';
 import { HostBoard } from './host/large';
 import { HostBar, HostScores, Notice, ScoresPanel } from './host/parts';
-import { MenuSheet, ScoresSheet } from './host/sheets';
+import { InviteSheet, MenuSheet, ScoresSheet } from './host/sheets';
 import { ClueView, DailyDoubleView, FinalPanel, GameOverView, PickView, RoundEndView, StartView } from './host/views';
 
-type SheetName = 'scores' | 'menu' | null;
+type SheetName = 'scores' | 'menu' | 'invite' | null;
 
 /**
  * The host screen. Under 1024px it is the phone layout: one step at a time with the action pinned at the bottom.
@@ -79,7 +79,7 @@ const HostView: React.FC = () => {
   return (
     <div ref={setRoot} className="relative h-full overflow-hidden bg-background text-foreground">
       <div className={cn('flex h-full min-h-0 flex-col', !wide && 'mx-auto max-w-2xl border-x')}>
-        <HostBar wide={wide} onMenu={() => setSheet('menu')} />
+        <HostBar wide={wide} onMenu={() => setSheet('menu')} onInvite={() => setSheet('invite')} />
         {notice && sheet !== 'scores' && (
           <div className="shrink-0 border-b px-3 py-2">
             <Notice tone={noticeTone} onDismiss={dismissNotice}>
@@ -107,6 +107,7 @@ const HostView: React.FC = () => {
         )}
       </div>
       <ScoresSheet open={sheet === 'scores'} onOpenChange={(o) => setSheet(o ? 'scores' : null)} container={root} />
+      <InviteSheet open={sheet === 'invite'} onOpenChange={(o) => setSheet(o ? 'invite' : null)} container={root} />
       <MenuSheet open={sheet === 'menu'} onOpenChange={(o) => setSheet(o ? 'menu' : null)} container={root} />
     </div>
   );

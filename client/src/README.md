@@ -24,15 +24,16 @@ Modern React + TypeScript frontend for Jeopardy Pro with real-time Socket.IO int
 
 ## Application Routes
 
-- **`/#/board`** - Game board display (for projection/TV)
-- **`/#/play`** - Player buzzer interface
-- **`/#/host`** - Host control panel
-- **`/#/dev`** - Host and one player in the regular game
-- **`/#/lab`** - [Multiplayer lab](../../README.md#rehearse-a-multiplayer-game) with isolated player sessions, bots, host and audience board (Vite development only)
+- **`/#/`** - [Host or join a room](../../README.md#host-or-join-a-room), show the board, browse games or edit a custom game
+- **`/#/board/CODE`** - Audience lobby with QR code, then the TV board
+- **`/#/play/CODE`** - Player sign-in and buzzer
+- **`/#/host/CODE`** - Host controls on an authorized device, with room-specific library and editor routes
+- **`/#/dev`** - Creates a coded room with a host and one independent player
+- **`/#/lab`** - Creates a [multiplayer lab](../../README.md#rehearse-a-multiplayer-game) room with isolated player sessions, bots, host and audience board (Vite development only)
 
 ## Socket.IO Integration
 
-This frontend connects to the backend Socket.IO server for real-time game state synchronization. See [../../README_SOCKETS.md](../../README_SOCKETS.md) for detailed documentation.
+`game:create` returns a four-digit `gameId` and private `hostKey`. Other sockets call `game:join` with the code and role (`host`, `player`, `board`), supplying the host key or a saved `playerKey` when applicable. A new player then sends `player:join` with `playerName` and receives `player:joined`. Authenticated sockets are bound to one room. `gameState:update` excludes clue answers except on host sockets. `game:closed` ends the session.
 
 **Connection Status:**
 Check the browser console for `Connected to Socket.IO server` message.

@@ -5,12 +5,7 @@
 
 const { v4: uuidv4 } = require('uuid');
 
-// Game state storage (in-memory, can be moved to Redis/DB later)
-const games = new Map();
-
-// Library games loaded into a room: all three rounds, by room. Kept on the server (outside the broadcast state)
-// so a host refresh can still start Double Jeopardy! and Final Jeopardy! from the same game.
-const loadedGames = new Map();
+const createRooms = require('./rooms');
 const ROUNDS = ['JEOPARDY', 'DOUBLE_JEOPARDY', 'FINAL_JEOPARDY'];
 const cloneCategories = (categories) => JSON.parse(JSON.stringify(categories || []));
 
@@ -45,9 +40,11 @@ const BuzzerStatus = {
 };
 
 // Default game state factory
-function createDefaultGameState(gameId = 'default') {
+function createDefaultGameState(gameId) {
   return {
     gameId,
+    locked: false,
+    hostAwayUntil: null,
     phase: GamePhase.BOARD,
     round: 'JEOPARDY',
     categories: [],
@@ -74,6 +71,7 @@ function createDefaultGameState(gameId = 'default') {
 // With keepPlayers everyone stays connected with their score and answers cleared.
 function freshGameFrom(previous, gameId, keepPlayers) {
   const newGame = createDefaultGameState(gameId);
+  newGame.locked = previous.locked;
   newGame.showScoresOnBoard = previous.showScoresOnBoard;
   newGame.showControl = previous.showControl;
   newGame.earlyBuzzPenaltyDuration = previous.earlyBuzzPenaltyDuration;
@@ -92,25 +90,10 @@ function freshGameFrom(previous, gameId, keepPlayers) {
   return newGame;
 }
 
-// Get or create game
-function getGame(gameId) {
-  if (!games.has(gameId)) {
-    games.set(gameId, createDefaultGameState(gameId));
-  }
-  return games.get(gameId);
-}
-
-// Broadcast game state to all clients in the game room
-function broadcastGameState(io, gameId) {
-  const game = getGame(gameId);
-  io.to(gameId).emit('gameState:update', game);
-}
-
 // Finalize the buzzer winner after the arbitration window has closed.
 // By delaying the broadcast we avoid a "winner flip" when two buzzes arrive
 // within milliseconds of each other.
-function finalizeWinner(io, gameId) {
-  const game = getGame(gameId);
+function finalizeWinner(game, broadcast) {
   if (!game.pendingWinner || !game.buzzersOpen) return;
 
   const { playerId } = game.pendingWinner;
@@ -125,139 +108,44 @@ function finalizeWinner(io, gameId) {
   });
 
   console.log(`Winner after arbitration: ${winner ? winner.name : playerId}`);
-  broadcastGameState(io, gameId);
+  broadcast(game.gameId);
 }
 
-module.exports = function(io) {
+module.exports = function(io, options) {
+  const { bind, getGame, broadcast } = createRooms(io, createDefaultGameState, options);
   io.on('connection', (socket) => {
-    console.log(`Socket connected: ${socket.id}`);
-    
-    let currentGameId = 'default';
-    let currentPlayerId = null;
-    
-    // Join a game room
-    socket.on('game:join', ({ gameId = 'default', playerName = null }) => {
-      currentGameId = gameId;
-      socket.join(gameId);
-      
+    const { on, claim } = bind(socket);
+
+    on('player:join', ({ gameId, playerName }) => {
       const game = getGame(gameId);
-      
-      // If playerName provided, add player to game
-      if (playerName) {
-        // Check for duplicate names (case-insensitive, only among connected players)
-        const nameExists = game.players.some(p => 
-          p.name.toLowerCase() === playerName.toLowerCase() && p.isConnected
-        );
-        if (nameExists) {
-          socket.emit('player:joinFailed', { 
-            reason: `Player name "${playerName}" is already in use` 
-          });
-          socket.emit('gameState:update', game);
-          return;
-        }
-        
-        const newPlayer = {
-          id: uuidv4(),
-          name: playerName,
-          score: 0,
-          buzzerStatus: BuzzerStatus.IDLE,
-          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${playerName}`,
-          lockedOutUntil: 0,
-          isConnected: true,
-          socketId: socket.id
-        };
-        
-        game.players.push(newPlayer);
-        currentPlayerId = newPlayer.id;
-        
-        console.log(`Player ${playerName} (${newPlayer.id}) joined game ${gameId}`);
-        
-        // Send player their ID
-        socket.emit('player:joined', { playerId: newPlayer.id, player: newPlayer });
+      const name = typeof playerName === 'string' && playerName.trim();
+      if (!name || name.length > 40) return socket.emit('player:joinFailed', { reason: 'Enter a name up to 40 characters.' });
+      if (game.players.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+        return socket.emit('player:joinFailed', { reason: `Player name "${name}" is already in use` });
       }
-      
-      // Send current game state to the joining client
-      socket.emit('gameState:update', game);
-      
-      // Notify all clients that a player joined
-      if (playerName) {
-        broadcastGameState(io, gameId);
-      }
+      const player = {
+        id: uuidv4(), name, score: 0, lockedOutUntil: 0,
+        buzzerStatus: game.buzzersOpen ? BuzzerStatus.ARMED : BuzzerStatus.IDLE,
+        avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${name}`
+      };
+      game.players.push(player);
+      claim(player);
     });
-    
-    // Handle player reconnection
-    socket.on('player:reconnect', ({ gameId, playerId, playerName }) => {
-      currentGameId = gameId;
-      socket.join(gameId);
-      
-      const game = getGame(gameId);
-      const existingPlayer = game.players.find(p => p.id === playerId);
-      
-      if (existingPlayer) {
-        // Player found - reconnect them
-        existingPlayer.isConnected = true;
-        existingPlayer.socketId = socket.id;
-        currentPlayerId = playerId;
-        
-        console.log(`Player ${playerName} (${playerId}) reconnected to game ${gameId}`);
-        
-        // Send confirmation to the reconnecting player
-        socket.emit('player:reconnected', { playerId, player: existingPlayer });
-        
-        // Send current game state
-        socket.emit('gameState:update', game);
-        
-        // Notify all clients about the reconnection
-        broadcastGameState(io, gameId);
-      } else {
-        // Player not found - session expired or invalid
-        console.log(`Reconnection failed: Player ${playerId} not found in game ${gameId}`);
-        socket.emit('player:reconnectFailed', { 
-          reason: 'Player session not found. Please join as a new player.' 
-        });
-      }
-    });
-    
-    // Handle player rejoining as a disconnected player by name
-    socket.on('player:rejoinAs', ({ gameId, playerId }) => {
-      currentGameId = gameId;
-      socket.join(gameId);
-      
-      const game = getGame(gameId);
-      const existingPlayer = game.players.find(p => p.id === playerId && !p.isConnected);
-      
-      if (existingPlayer) {
-        // Player found and is disconnected - reconnect them
-        existingPlayer.isConnected = true;
-        existingPlayer.socketId = socket.id;
-        currentPlayerId = playerId;
-        
-        console.log(`Player ${existingPlayer.name} (${playerId}) rejoined game ${gameId}`);
-        
-        // Send confirmation to the reconnecting player
-        socket.emit('player:joined', { playerId, player: existingPlayer });
-        
-        // Send current game state
-        socket.emit('gameState:update', game);
-        
-        // Notify all clients about the rejoin
-        broadcastGameState(io, gameId);
-      } else {
-        // Player not found or already connected
-        socket.emit('player:rejoinFailed', { 
-          reason: 'Player not available or already connected.' 
-        });
-      }
+
+    on('player:rejoinAs', ({ gameId, playerId }) => {
+      const player = getGame(gameId).players.find(p => p.id === playerId && !p.isConnected);
+      if (!player) return socket.emit('player:rejoinFailed', { reason: 'Player not available or already connected.' });
+      claim(player);
     });
     
     // Clock synchronisation — client sends its local time, server echoes it back
     // alongside server time so the client can compute its clock offset.
-    socket.on('sync:ping', ({ clientTime, seq }) => {
-      socket.emit('sync:pong', { clientTime, serverTime: Date.now(), seq });
+    socket.on('sync:ping', data => {
+      socket.emit('sync:pong', { clientTime: data?.clientTime, serverTime: Date.now(), seq: data?.seq });
     });
 
     // Player actions
-    socket.on('player:buzz', ({ gameId, playerId, buzzTimestamp }) => {
+    on('player:buzz', ({ gameId, playerId, buzzTimestamp }) => {
       const game = getGame(gameId);
 
       // 1. If someone already won (is answering), ignore
@@ -297,7 +185,7 @@ module.exports = function(io) {
         if (isEarlyBuzz) {
           player.lockedOutUntil = now + game.earlyBuzzPenaltyDuration;
           socket.emit('player:earlyBuzz', { playerId, penaltyDuration: game.earlyBuzzPenaltyDuration });
-          broadcastGameState(io, gameId);
+          broadcast(gameId);
           return;
         }
         // If buzzTimestamp is just inside the tolerance window, fall through to
@@ -311,7 +199,9 @@ module.exports = function(io) {
         if (game.pendingWinner === null) {
           // First buzz in this round — set as tentative winner and start timer
           game.pendingWinner = { playerId, effectiveBuzzTime };
-          setTimeout(() => finalizeWinner(io, gameId), BUZZ_ARBITRATION_WINDOW_MS);
+          setTimeout(() => {
+            if (getGame(gameId) === game) finalizeWinner(game, broadcast);
+          }, BUZZ_ARBITRATION_WINDOW_MS);
           console.log(`Player ${player.name} buzzed first (arbitrating…)`);
         } else if (effectiveBuzzTime < game.pendingWinner.effectiveBuzzTime) {
           // Earlier timestamp arrived before the window closed — update winner
@@ -322,12 +212,12 @@ module.exports = function(io) {
       }
     });
     
-    socket.on('player:submitWager', ({ gameId, playerId, amount }) => {
+    on('player:submitWager', ({ gameId, playerId, amount }) => {
       const game = getGame(gameId);
       const player = game.players.find(p => p.id === playerId);
-      if (player) {
+      if (player && Number.isSafeInteger(amount) && amount >= 0) {
         player.wager = amount;
-        broadcastGameState(io, gameId);
+        broadcast(gameId);
       }
     });
     
@@ -341,7 +231,7 @@ module.exports = function(io) {
      * Result: ack({ ok: true, amount }) or ack({ ok: false, reason, min, max }); a rejection is also emitted to the
      * sender as 'player:dailyDoubleWagerRejected' { reason, min, max }.
      */
-    socket.on('player:submitDailyDoubleWager', ({ gameId, playerId, amount } = {}, ack) => {
+    on('player:submitDailyDoubleWager', ({ gameId, playerId, amount } = {}, ack) => {
       const game = getGame(gameId);
       const player = game.players.find(p => p.id === playerId);
       const reply = typeof ack === 'function' ? ack : () => {};
@@ -352,9 +242,6 @@ module.exports = function(io) {
       };
 
       if (!player) return reject('Player not found.', null);
-      if (currentGameId !== gameId || currentPlayerId !== playerId || player.socketId !== socket.id || !player.isConnected) {
-        return reject('Submit the wager from the selected player’s connected device.', null);
-      }
       const max = dailyDoubleMaxWager(game, player);
       if (game.phase !== GamePhase.DAILY_DOUBLE || game.dailyDoublePlayerId !== playerId) {
         return reject('There is no Daily Double waiting for your wager.', max);
@@ -369,38 +256,20 @@ module.exports = function(io) {
       game.dailyDoubleSubmittedWager = amount;
       reply({ ok: true, amount });
       console.log(`Daily Double wager from ${player.name}: ${amount}`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
 
-    socket.on('player:submitFinalAnswer', ({ gameId, playerId, answer }) => {
+    on('player:submitFinalAnswer', ({ gameId, playerId, answer }) => {
       const game = getGame(gameId);
       const player = game.players.find(p => p.id === playerId);
-      if (player) {
+      if (player && typeof answer === 'string') {
         player.finalAnswer = answer;
-        broadcastGameState(io, gameId);
-      }
-    });
-    
-    // Handle socket disconnection
-    socket.on('disconnect', () => {
-      console.log(`Socket disconnected: ${socket.id}`);
-      
-      // Mark player as disconnected but don't remove them
-      if (currentPlayerId && currentGameId) {
-        const game = getGame(currentGameId);
-        const player = game.players.find(p => p.id === currentPlayerId);
-        
-        if (player && player.socketId === socket.id) {
-          player.isConnected = false;
-          player.socketId = null;
-          console.log(`Player ${player.name} (${currentPlayerId}) marked as disconnected`);
-          broadcastGameState(io, currentGameId);
-        }
+        broadcast(gameId);
       }
     });
     
     // Host actions
-    socket.on('host:openClue', ({ gameId, clueId }) => {
+    on('host:openClue', ({ gameId, clueId }) => {
       const game = getGame(gameId);
       
       // Find clue to check if Daily Double
@@ -427,10 +296,10 @@ module.exports = function(io) {
       });
       
       console.log(`Clue ${clueId} opened (Daily Double: ${isDailyDouble})`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:closeClue', ({ gameId }) => {
+    on('host:closeClue', ({ gameId }) => {
       const game = getGame(gameId);
       
       // Mark clue as completed
@@ -457,10 +326,10 @@ module.exports = function(io) {
         p.buzzerStatus = BuzzerStatus.IDLE;
       });
 
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
 
-    socket.on('host:armBuzzers', ({ gameId }) => {
+    on('host:armBuzzers', ({ gameId }) => {
       const game = getGame(gameId);
       const now = Date.now();
 
@@ -478,11 +347,11 @@ module.exports = function(io) {
           const delay = p.lockedOutUntil - now;
           setTimeout(() => {
             const currentGame = getGame(gameId);
-            if (currentGame.buzzersOpen && !currentGame.activePlayerId) {
+            if (currentGame === game && currentGame.buzzersOpen && !currentGame.activePlayerId) {
               const player = currentGame.players.find(pl => pl.id === p.id);
               if (player && !currentGame.missedPlayerIds.includes(player.id)) {
                 player.buzzerStatus = BuzzerStatus.ARMED;
-                broadcastGameState(io, gameId);
+                broadcast(gameId);
               }
             }
           }, delay);
@@ -490,10 +359,10 @@ module.exports = function(io) {
       });
       
       console.log(`Buzzers armed for game ${gameId}`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:handleJudgment', ({ gameId, correct }) => {
+    on('host:handleJudgment', ({ gameId, correct }) => {
       const game = getGame(gameId);
       
       if (!game.activePlayerId) return;
@@ -564,10 +433,10 @@ module.exports = function(io) {
       }
       
       console.log(`Judgment for ${player.name}: ${correct ? 'Correct' : 'Wrong'} (${value})`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:cancelBuzz', ({ gameId }) => {
+    on('host:cancelBuzz', ({ gameId }) => {
       const game = getGame(gameId);
       game.buzzersOpen = true;
       game.activePlayerId = null;
@@ -577,19 +446,19 @@ module.exports = function(io) {
         p.buzzerStatus = game.missedPlayerIds.includes(p.id) ? BuzzerStatus.LOSER : BuzzerStatus.ARMED;
       });
       
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:updateScore', ({ gameId, playerId, delta }) => {
+    on('host:updateScore', ({ gameId, playerId, delta }) => {
       const game = getGame(gameId);
       const player = game.players.find(p => p.id === playerId);
       if (player) {
         player.score += delta;
-        broadcastGameState(io, gameId);
+        broadcast(gameId);
       }
     });
     
-    socket.on('host:skipClue', ({ gameId }) => {
+    on('host:skipClue', ({ gameId }) => {
       const game = getGame(gameId);
       
       // Mark clue as completed
@@ -614,11 +483,11 @@ module.exports = function(io) {
         p.buzzerStatus = BuzzerStatus.IDLE;
       });
       
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
     // Host: undo opening a clue nobody has answered yet. Nothing is marked as played.
-    socket.on('host:returnToBoard', ({ gameId }) => {
+    on('host:returnToBoard', ({ gameId }) => {
       const game = getGame(gameId);
       if (game.round === 'FINAL_JEOPARDY') return;
       if (game.phase !== GamePhase.CLUE && game.phase !== GamePhase.DAILY_DOUBLE) return;
@@ -639,20 +508,20 @@ module.exports = function(io) {
         p.lockedOutUntil = 0;
       });
 
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
 
     // Host picks the Daily Double player (wager null), then shows the clue with the confirmed wager. A wager the
     // player submitted from their device belongs to that player only, so picking someone else discards it.
-    socket.on('host:setDailyDoubleConfig', ({ gameId, playerId, wager }) => {
+    on('host:setDailyDoubleConfig', ({ gameId, playerId, wager }) => {
       const game = getGame(gameId);
       if (playerId !== game.dailyDoublePlayerId) game.dailyDoubleSubmittedWager = null;
       game.dailyDoublePlayerId = playerId;
       game.dailyDoubleWager = wager;
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:resolveDailyDouble', ({ gameId, correct }) => {
+    on('host:resolveDailyDouble', ({ gameId, correct }) => {
       const game = getGame(gameId);
       
       if (!game.dailyDoublePlayerId || game.dailyDoubleWager === null || game.dailyDoubleWager === undefined) {
@@ -681,20 +550,21 @@ module.exports = function(io) {
       game.dailyDoubleWager = null;
       game.dailyDoubleSubmittedWager = null;
       
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:startRound', ({ gameId, round, categories }) => {
+    on('host:startRound', ({ gameId, round, categories }, reply, room) => {
       const game = getGame(gameId);
-      const stored = loadedGames.get(gameId);
+      const stored = room.rounds;
       
       game.round = round;
       // Without categories, play this round from the loaded game (fresh copy, nothing played yet).
       // Explicit categories are a sample or custom round, which replaces any loaded game.
       if (Array.isArray(categories)) {
+        if (!categories.every(c => Array.isArray(c?.clues) && c.clues.every(k => k?.id))) return;
         game.categories = categories;
         game.loadedGame = null;
-        loadedGames.delete(gameId);
+        room.rounds = null;
       } else {
         game.categories = stored ? cloneCategories(stored[round]) : [];
       }
@@ -720,36 +590,42 @@ module.exports = function(io) {
       });
       
       console.log(`Started ${round} round for game ${gameId}`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:setFinalRevealPhase', ({ gameId }) => {
+    on('host:setFinalRevealPhase', ({ gameId }) => {
       const game = getGame(gameId);
       game.phase = GamePhase.FINAL_REVEAL;
       game.activePlayerId = null;
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:revealPlayerFinal', ({ gameId, playerId }) => {
+    on('host:revealPlayerFinal', ({ gameId, playerId }) => {
       const game = getGame(gameId);
       game.activePlayerId = playerId;
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:updateSettings', ({ gameId, settings }) => {
+    on('host:updateSettings', ({ gameId, settings }) => {
       const game = getGame(gameId);
-      Object.assign(game, settings);
-      broadcastGameState(io, gameId);
+      for (const key of ['locked', 'showScoresOnBoard', 'showControl']) {
+        if (typeof settings?.[key] === 'boolean') game[key] = settings[key];
+      }
+      if (Number.isInteger(settings?.earlyBuzzPenaltyDuration) && settings.earlyBuzzPenaltyDuration >= 0) {
+        game.earlyBuzzPenaltyDuration = settings.earlyBuzzPenaltyDuration;
+      }
+      broadcast(gameId);
     });
     
     // Host: Remove a player from the game
-    socket.on('host:removePlayer', ({ gameId, playerId }) => {
+    on('host:removePlayer', ({ gameId, playerId }, reply, room) => {
       const game = getGame(gameId);
       const playerIndex = game.players.findIndex(p => p.id === playerId);
       
       if (playerIndex !== -1) {
         const removedPlayer = game.players[playerIndex];
         game.players.splice(playerIndex, 1);
+        room.playerKeys.delete(playerId);
         
         // If removed player was active, clear active player
         if (game.activePlayerId === playerId) {
@@ -759,16 +635,16 @@ module.exports = function(io) {
         game.missedPlayerIds = game.missedPlayerIds.filter(id => id !== playerId);
         
         console.log(`Player ${removedPlayer.name} (${playerId}) removed from game ${gameId}`);
-        broadcastGameState(io, gameId);
+        broadcast(gameId);
       }
     });
     
     // Host: Rename a player
-    socket.on('host:renamePlayer', ({ gameId, playerId, newName }) => {
+    on('host:renamePlayer', ({ gameId, playerId, newName }) => {
       const game = getGame(gameId);
       const player = game.players.find(p => p.id === playerId);
       
-      if (!player) {
+      if (!player || typeof newName !== 'string') {
         socket.emit('host:renamePlayerFailed', { 
           playerId,
           reason: 'Player not found' 
@@ -794,12 +670,13 @@ module.exports = function(io) {
       player.avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${newName}`;
       
       console.log(`Player ${oldName} renamed to ${newName} (${playerId}) in game ${gameId}`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
     // Host: Add a new player manually
-    socket.on('host:addPlayer', ({ gameId, playerName }) => {
+    on('host:addPlayer', ({ gameId, playerName }) => {
       const game = getGame(gameId);
+      if (typeof playerName !== 'string' || !playerName.trim()) return socket.emit('host:addPlayerFailed', { reason: 'Enter a name.' });
       
       // Check for duplicate names (case-insensitive)
       const nameExists = game.players.some(p => 
@@ -827,15 +704,15 @@ module.exports = function(io) {
       game.players.push(newPlayer);
       
       console.log(`Player ${playerName} (${newPlayer.id}) manually added to game ${gameId}`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:resetGame', ({ gameId, keepPlayers = false }) => {
-      const newGame = freshGameFrom(getGame(gameId), gameId, keepPlayers);
-      loadedGames.delete(gameId);
-      games.set(gameId, newGame);
+    on('host:resetGame', ({ gameId, keepPlayers = false }, reply, room) => {
+      room.game = freshGameFrom(room.game, gameId, keepPlayers);
+      room.rounds = null;
+      if (!keepPlayers) room.playerKeys.clear();
       console.log(`Game ${gameId} reset`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
 
     /**
@@ -845,10 +722,13 @@ module.exports = function(io) {
      * settings are kept. The server keeps all three rounds, so host:startRound without categories (and a host refresh)
      * uses them. Starts the first round that has categories. ack({ ok: true, players, round }) or ack({ ok: false, reason }).
      */
-    socket.on('host:loadGame', ({ gameId, game: meta = {}, rounds = {} } = {}, ack) => {
+    on('host:loadGame', ({ gameId, game: meta = {}, rounds = {} } = {}, ack, room) => {
       const reply = typeof ack === 'function' ? ack : () => {};
       const stored = {};
-      ROUNDS.forEach(r => { stored[r] = Array.isArray(rounds[r]) ? cloneCategories(rounds[r]) : []; });
+      ROUNDS.forEach(r => { stored[r] = Array.isArray(rounds?.[r]) ? cloneCategories(rounds[r]) : []; });
+      if (!meta || !ROUNDS.every(r => stored[r].every(c => Array.isArray(c?.clues) && c.clues.every(k => k?.id)))) {
+        return reply({ ok: false, reason: 'Invalid game data.' });
+      }
       const first = ROUNDS.find(r => stored[r].length > 0);
       if (!first) return reply({ ok: false, reason: 'This game has no categories.' });
 
@@ -860,27 +740,27 @@ module.exports = function(io) {
       };
       game.round = first;
       game.categories = cloneCategories(stored[first]);
-      loadedGames.set(gameId, stored);
-      games.set(gameId, game);
+      room.rounds = stored;
+      room.game = game;
 
       console.log(`Loaded "${game.loadedGame.title}" into game ${gameId} with ${game.players.length} players`);
       reply({ ok: true, players: game.players.length, round: first });
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
-    socket.on('host:endRound', ({ gameId }) => {
+    on('host:endRound', ({ gameId }) => {
       const game = getGame(gameId);
       game.phase = GamePhase.ROUND_END;
       game.activeClueId = null;
       game.buzzersOpen = false;
       game.activePlayerId = null;
       console.log(`Round ended for game ${gameId}, showing scores`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
     // Back to board: reopen the current round from the round-end screen (for example after "End round early").
     // Clues already played stay played and control is unchanged.
-    socket.on('host:continueFromRoundEnd', ({ gameId }) => {
+    on('host:continueFromRoundEnd', ({ gameId }) => {
       const game = getGame(gameId);
       if (game.phase !== GamePhase.ROUND_END) return;
       game.phase = GamePhase.BOARD;
@@ -891,21 +771,21 @@ module.exports = function(io) {
         p.buzzerStatus = BuzzerStatus.IDLE;
       });
       console.log(`Back to the board from round end for game ${gameId}`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
 
-    socket.on('host:endGame', ({ gameId }) => {
+    on('host:endGame', ({ gameId }) => {
       const game = getGame(gameId);
       game.phase = GamePhase.GAME_OVER;
       game.activeClueId = null;
       game.buzzersOpen = false;
       game.activePlayerId = null;
       console.log(`Game ${gameId} ended, showing final scores`);
-      broadcastGameState(io, gameId);
+      broadcast(gameId);
     });
     
     // Debug: Get current game state
-    socket.on('debug:getGameState', ({ gameId }) => {
+    on('debug:getGameState', ({ gameId }) => {
       const game = getGame(gameId);
       socket.emit('debug:gameState', game);
     });

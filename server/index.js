@@ -78,6 +78,15 @@ app.get('/health', function(req, res) {
 });
 
 // JSON API (active)
+app.get('/api/join-address', function(req, res) {
+  const publicUrl = process.env.PUBLIC_URL;
+  if (publicUrl) return res.json({ publicUrl });
+  const addresses = Object.entries(require('node:os').networkInterfaces())
+    .filter(([name]) => !/docker|vethernet|virtualbox|vmware|tailscale/i.test(name))
+    .flatMap(([, entries]) => entries);
+  const lan = addresses.find(ip => !ip.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip.address));
+  res.json({ lan: lan?.address });
+});
 app.get('/api/seasons', api.seasons);
 app.get('/api/seasons/:id', api.season);
 app.get('/api/games/:id/status', api.gameStatus);

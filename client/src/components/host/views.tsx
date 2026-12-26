@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import { useGame } from '@/services/gameService';
+import { useGame, useLibraryRoot } from '@/services/gameService';
 import { GamePhase } from '@/types';
 import type { GameState, Player } from '@/types';
 import { buzzDelaySeconds, cluesLeft, ddMax, ddStep, finalClue, findActive, finalStep, hasAnswer, hasWager, nextRound, playerById, preFinalScore, rankOf, revealOrder, roundName, sortedByScore, usd } from '@/utils/game';
@@ -20,6 +20,7 @@ import { ActionBar, Body, ClueCard, FinalStepper, PlayerName, secs } from './par
 
 export function StartView() {
   const { startJeopardy } = useGame();
+  const root = useLibraryRoot();
   return (
     <>
       <Body className="grid place-content-center">
@@ -30,7 +31,7 @@ export function StartView() {
       </Body>
       <ActionBar>
         <Button asChild size="xl" className="w-full">
-          <Link to="/seasons">Browse games</Link>
+          <Link to={`${root}/seasons`}>Browse games</Link>
         </Button>
         <Button variant="outline" className="w-full" onClick={startJeopardy}>
           Start a sample Jeopardy round

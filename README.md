@@ -6,7 +6,7 @@ This app was hacked together over a couple of weekends to help practice for Jeop
 
 The app has been modernized with a new React frontend and real-time Socket.IO backend:
 
-- **Modern Stack**: React 18 + TypeScript + Vite
+- **Modern Stack**: React 19 + TypeScript + Vite
 - **Real-time Sync**: Socket.IO for instant game state updates across all views
 - **Multiple Views**: Host, Player, Board, and Developer interfaces
 - **Better UX**: Improved buzzer logic, Daily Double handling, and Final Jeopardy flow
@@ -24,6 +24,28 @@ npm install
 npm run dev
 ```
 
+### Host or join a room
+
+Open the [home screen](http://localhost:5173/) and choose **Host a game**. Every new room gets its own four-digit code, including any leading zeros. To run two games side by side, open home in two tabs, host a game in each, and open each host's **Audience board**. Before loading clues, the board shows the code, QR link and live roster. Players can scan it or enter the code on home, then choose a name. **Show the board** accepts the same code.
+
+- **Invite** in the host header shows the QR and **Lock game**. Players can join mid-game until locked. A returning player on their original browser can reconnect even when locked. When unlocked, players can also claim disconnected seats by name. Use separate browser profiles or devices for different players in the same room.
+- The code is not a host credential. The browser remembers a private host key per room. Reopen the same host URL in that browser, or use **Invite → Add another host device** to share a private link with a trusted co-host. Never project this link. Only hosts receive clue answers over Socket.IO. The separate game library and editor are still public; use a trusted network.
+- **Browse games** from the host to load into that room and keep players. Loading from the home page library instead creates a new room. A server restart ends all rooms; custom game files remain on disk.
+- Set `PUBLIC_URL` on the server to the site's full HTTP(S) base URL for QR links. Otherwise links use the current site, replacing localhost with a detected private IPv4 address and keeping the frontend port. For phones, use the same Wi-Fi and allow access to that port. On a machine with several network adapters, set `PUBLIC_URL` explicitly if detection picks the wrong one. Never expose Vite to the public internet.
+
+Rooms live in a single server process. The server checks once per minute and warns remaining screens when the last host leaves. A host returning within 30 minutes cancels that countdown. The following server environment variables accept positive integers:
+
+| Setting | Default | Meaning |
+| --- | ---: | --- |
+| `ROOM_LIMIT` | 100 | Concurrent rooms, not players |
+| `ROOM_HOST_GRACE_MS` | 1800000 | 30 minutes without a host |
+| `ROOM_FINISHED_IDLE_MS` | 600000 | 10 minutes with no screens connected after game over |
+| `ROOM_MAX_AGE_MS` | 43200000 | 12 hours from room creation, even if occupied |
+| `ROOM_CODE_COOLDOWN_MS` | 3600000 | One hour before a closed code can be reused |
+| `ROOM_SWEEP_MS` | 60000 | Expiration check interval |
+
+After installing both sets of dependencies, run `node --test server/sockets/gameSocket.test.js` for the real Socket.IO room tests.
+
 ### Rehearse a multiplayer game
 
 Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite server (use the port Vite prints). The lab is **development only**. It opens a separate game room with a host, an audience board and three independently connected player screens. Unlike ordinary player tabs, they don't share a player ID. Refreshing the lab restores the seats in that tab; restarting the backend clears the game.
@@ -33,7 +55,7 @@ Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite server (use the 
 3. Open a seat's settings to change reaction time, upload delay, wager percentage and Final accuracy. The two times on a bot are reaction + delay. Delay applies to manual buzzes too, after the real clock-synced timestamp is recorded. It simulates outgoing buzz latency only. The server compares timestamps within its 50 ms window.
 4. For a Daily Double, select the player and choose **Continue**. A bot submits its own wager, using the configured percentage of the maximum (at least $5). Show the clue and judge the answer as host. In Final, bots wager the same percentage of their available score and submit responses automatically.
 
-**Phones:** After loading a game, select **Join by phone** and paste Vite's `Network` URL if prompted. Scan the locally generated QR code on the same trusted Wi-Fi. Use the lab link, not `/#/play`, which joins the normal game. The dev server proxies Socket.IO to the backend (default port 3000). Don't expose the unauthenticated dev server to the internet.
+**Phones:** Select **Join by phone** and scan the QR code on the same trusted Wi-Fi, or enter the lab host's four-digit code on home. Vite proxies the API and Socket.IO to the backend (`VITE_SOCKET_URL`, default `http://localhost:3000`).
 
 **Docker Quick Start:**
 ```bash

@@ -36,7 +36,7 @@ export interface Clue {
   categoryId: string;
   value: number;
   question: string;
-  answer: string;
+  answer?: string; // Host sockets only
   isDailyDouble: boolean;
   isCompleted: boolean;
   tripleStumper?: boolean; // Was a triple stumper in the actual show
@@ -60,6 +60,9 @@ export interface LoadedGameInfo {
 }
 
 export interface GameState {
+  gameId: string;
+  locked: boolean;
+  hostAwayUntil: number | null;
   phase: GamePhase;
   round: GameRound;
   categories: Category[];

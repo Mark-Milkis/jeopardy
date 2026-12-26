@@ -3,6 +3,7 @@ import { useGame } from '../services/gameService';
 import { GamePhase } from '../types';
 import { BoardGrid, ClueScreen, ControlBar, DailyDoubleScreen, FinalCategoryScreen, FinalRevealScreen, RoundBreakScreen, ScoreStrip, StandingsScreen, TvFrame, stripLayout } from './jeopardy/board';
 import { finalClue, findActive, playerById, roundName, toTv, usd } from '../utils/game';
+import { RoomInvite } from './RoomInvite';
 
 /**
  * The audience screen, drawn at 16:9 and letterboxed to the window. Scores stay off it unless the host turns on
@@ -23,11 +24,28 @@ const BoardView: React.FC = () => {
   let bar = false;
 
   if (g.categories.length === 0 && g.phase !== GamePhase.GAME_OVER) {
-    main = (
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-[4cqh] bg-board-screen px-[6cqw] text-center">
-        <h1 className="text-[17cqh] uppercase leading-[1] tracking-[0.02em] text-gold-bright text-shadow-hard-lg">Jeopardy Pro</h1>
-        <p className="animate-lamp font-ui text-[4.4cqh] font-semibold uppercase tracking-[0.18em] text-studio-200 text-shadow-hard">Waiting for the host to start the game</p>
-      </div>
+    const online = g.players.filter(p => p.isConnected);
+    return (
+      <main className="flex h-full flex-col overflow-y-auto bg-board-screen text-center">
+        {!isConnected && <p role="status" className="bg-incorrect p-1">Reconnecting to the server…</p>}
+        <div className="my-auto flex items-center justify-center gap-[5vw] px-[4vw] py-[4vh] max-sm:portrait:flex-col">
+          <div className="min-w-0">
+            <h1 className="font-ui text-[min(7vh,5vw)] font-bold uppercase leading-tight tracking-[0.08em] text-studio-200 max-sm:portrait:text-2xl">Game code</h1>
+            <p className="font-display text-[min(34vh,18vw)] leading-[1.2] tracking-[0.04em] text-gold-bright text-shadow-hard-lg max-sm:portrait:text-[27vw]">{g.gameId}</p>
+          </div>
+          <div className="flex max-w-[44vw] flex-col items-center gap-[2vh] text-[clamp(0.8125rem,2vw,3rem)] leading-tight max-sm:portrait:max-w-full max-sm:portrait:text-base">
+            <RoomInvite board />
+          </div>
+        </div>
+        <section className="flex max-h-[28%] shrink-0 flex-col gap-[1vh] border-t bg-studio-900 px-[4vw] py-[2vh] font-ui text-[clamp(0.875rem,3.5vh,4rem)] leading-tight" aria-live="polite">
+          <h2 className="font-bold uppercase tracking-[0.06em] text-studio-200">
+            {online.length ? `${online.length} ${online.length === 1 ? 'player' : 'players'} connected` : 'Waiting for players'}
+          </h2>
+          {!!online.length && <ul className="flex flex-wrap justify-center gap-x-[3vw] overflow-y-auto text-[1.35em] font-bold">
+            {online.slice().reverse().map(p => <li className="[overflow-wrap:anywhere]" key={p.id}>{p.name}</li>)}
+          </ul>}
+        </section>
+      </main>
     );
   } else {
     switch (g.phase) {
@@ -89,7 +107,6 @@ const BoardView: React.FC = () => {
               wager={answering.wager ?? 0}
               verdict={judged && answering.finalAnswerCorrect !== undefined ? (answering.finalAnswerCorrect ? 'correct' : 'incorrect') : undefined}
               total={judged ? answering.score : undefined}
-              correctResponse={fj?.clue.answer}
             />
           );
         } else if (fj) {
@@ -104,8 +121,8 @@ const BoardView: React.FC = () => {
   }
 
   return (
-    <div className="grid h-full w-full cursor-none select-none place-items-center bg-grout">
-      <TvFrame className="w-[min(100vw,calc(100dvh*16/9))]">
+    <div className="grid h-full w-full cursor-none select-none place-items-center bg-grout [container-type:size]">
+      <TvFrame className="w-[min(100cqw,calc(100cqh*16/9))]">
         <div className="flex h-full flex-col">
           <div className="relative min-h-0 flex-1">{main}</div>
           {bar && control && <ControlBar name={control.name} />}

@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode, PropsWithChildren } from 'react';
-import { GameState, GamePhase, Player, BuzzerStatus, INITIAL_CATEGORIES, Category, GameRound } from '../types';
+import { GameState, GamePhase, Category, GameRound } from '../types';
 import { io, Socket } from 'socket.io-client';
+import { Link, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { useNow } from '@/hooks/useMedia';
 import { convertLegacyGame } from '../utils/legacyGameConverter';
 import { nextRound } from '../utils/game';
 
@@ -13,8 +16,8 @@ interface GameContextType {
   noticeTone: 'error' | 'info';
   dismissNotice: () => void;
   // Player Actions
-  joinGame: (name: string, gameId?: string) => void;
-  rejoinAs: (playerId: string, gameId?: string) => void;
+  joinGame: (name: string) => void;
+  rejoinAs: (playerId: string) => void;
   buzz: (playerId: string) => void;
   submitWager: (playerId: string, amount: number) => void; // Final Jeopardy wager
   submitDailyDoubleWager: (playerId: string, amount: number) => void; // Daily Double wager from the player's device
@@ -37,7 +40,7 @@ interface GameContextType {
   setFinalRevealPhase: () => void;
   setDailyDoubleConfig: (playerId: string | null, wager: number | null) => void;
   resolveDailyDouble: (correct: boolean) => void;
-  loadGameFromApi: (gameId: string) => Promise<void>; // 'host:loadGame': players stay, scores reset, every round is kept on the server
+  loadGameFromApi: (gameId: string) => Promise<string>;
   endRound: () => void;
   continueFromRoundEnd: () => void; // Start the next round, or end the game when no round is left
   backToBoardFromRoundEnd: () => void; // Reopen the current round's board
@@ -90,26 +93,60 @@ const generateCategories = (round: GameRound): Category[] => {
   }));
 };
 
-// LocalStorage keys for session persistence
-const STORAGE_KEYS = {
-  PLAYER_ID: 'jeopardy_player_id',
-  PLAYER_NAME: 'jeopardy_player_name',
-  GAME_ID: 'jeopardy_game_id'
-};
+export const hostStorageKey = (code: string) => `jeopardy:${code}:host`;
+export function useLibraryRoot() {
+  const { code } = useParams();
+  const console = useMatch('/dev/:code/*');
+  return code ? `/${console ? 'dev' : 'host'}/${code}` : '';
+}
+
+function connect() {
+  // In development Vite proxies the current origin, including phones on the LAN.
+  return io(import.meta.env.DEV ? window.location.origin : import.meta.env.VITE_SOCKET_URL || window.location.origin, {
+    transports: ['websocket', 'polling'], forceNew: true
+  });
+}
+
+export async function createRoom(load?: (socket: Socket, code: string) => Promise<void>) {
+  const socket = connect();
+  try {
+    const result: { ok: true; gameId: string; hostKey: string } | { ok: false; reason: string } =
+      await socket.timeout(8000).emitWithAck('game:create');
+    if (result.ok === false) throw new Error(result.reason);
+    localStorage.setItem(hostStorageKey(result.gameId), result.hostKey);
+    if (load) await load(socket, result.gameId);
+    return result.gameId;
+  } finally {
+    socket.disconnect();
+  }
+}
+
+function HostAway({ until }: { until: number }) {
+  const now = useNow(true, 1000);
+  const minutes = Math.max(0, Math.ceil((until - now) / 60_000));
+  return (
+    <p role="status" className="shrink-0 bg-gold-bright px-3 py-2 text-center font-ui text-lg font-bold leading-tight text-gold-ink">
+      Host disconnected. {minutes ? `The game closes in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.` : 'The game is closing.'}
+    </p>
+  );
+}
 
 type GameProviderProps = PropsWithChildren<{
   roomId?: string;
+  role?: 'host' | 'player' | 'board';
   seat?: string;
   scheduleBuzz?: (send: () => void) => void;
 }>;
 
-export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }: GameProviderProps) => {
-  // Rehearsal clients share an origin, but never a player session or the regular game's keys.
-  const storage = roomId ? sessionStorage : localStorage;
-  const prefix = roomId ? `${roomId}:${seat}:` : '';
-  const playerIdKey = prefix + STORAGE_KEYS.PLAYER_ID;
-  const playerNameKey = prefix + STORAGE_KEYS.PLAYER_NAME;
-  const defaultRoom = roomId ?? 'default';
+export const GameProvider = ({ children, roomId = '', role = 'player', seat, scheduleBuzz }: GameProviderProps) => {
+  const storage = seat ? sessionStorage : localStorage;
+  const playerKey = `jeopardy:${roomId}:player:${seat ?? 'self'}`;
+  const currentGameId = roomId;
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const privateLink = useRef(role === 'host' ? params.get('key') : null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [ready, setReady] = useState(!roomId);
   const socketRef = useRef<Socket | null>(null);
 
   // Clock synchronisation — keeps an estimate of (serverTime - clientTime) so
@@ -118,6 +155,9 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
   const syncCompleteRef = useRef<boolean>(false);
   
   const [gameState, setGameState] = useState<GameState>({
+    gameId: roomId,
+    locked: false,
+    hostAwayUntil: null,
     phase: GamePhase.BOARD,
     round: 'JEOPARDY',
     categories: [],
@@ -149,33 +189,18 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
       noticeTimerRef.current = window.setTimeout(() => setNotice((n) => (n === text ? null : n)), 10000);
     }
   };
-  const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(() => {
-    return storage.getItem(playerIdKey);
-  });
-  const [currentGameId, setCurrentGameId] = useState(() => {
-    return roomId ?? (storage.getItem(STORAGE_KEYS.GAME_ID) || 'default');
-  });
+  const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(null);
 
   // Initialize Socket.IO connection
   useEffect(() => {
-    console.log('[GameProvider] Initializing socket connection...');
-    // Connect to backend (adjust URL for production)
-    // Use environment variable if set, otherwise use current origin (works for production)
-    // For dev, falls back to localhost:3000
-    const envSocketUrl = import.meta.env.VITE_SOCKET_URL;
-    const socketUrl = roomId ? window.location.origin : envSocketUrl ||
-      (import.meta.env.DEV ? 'http://localhost:3000' : window.location.origin);
-    console.log('[GameProvider] Socket URL:', socketUrl);
-    console.log('[GameProvider] Environment:', import.meta.env);
-    console.log('[GameProvider] Window origin:', window.location.origin);
-    
-    const socket = io(socketUrl, {
-      transports: ['websocket', 'polling'],
-      forceNew: !!roomId,
-    });
-    
+    if (!roomId) return;
+    const socket = connect();
     socketRef.current = socket;
-    console.log('[GameProvider] Socket instance created:', !!socket);
+    let activeId: string | null = null;
+    const stop = (reason: string) => {
+      setFailure(reason);
+      socket.disconnect();
+    };
 
     // Run 3 ping-pong rounds and store the median clock offset so that buzz
     // events can carry a server-equivalent timestamp for fair winner arbitration.
@@ -199,7 +224,7 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
     // Re-sync periodically, but only when buzzers are idle to avoid adding
     // socket traffic during the latency-sensitive buzzer window.
     const resyncInterval = setInterval(() => {
-      if (socketRef.current?.connected && !socketRef.current) return;
+      if (!socket.connected) return;
       // Access buzzersOpen via a ref snapshot is not straightforward from inside
       // the effect closure, so we simply re-sync; the overhead is minimal (3 RTTs).
       syncClock().catch(() => {});
@@ -207,30 +232,27 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
 
     socket.on('connect', () => {
       console.log('[Socket] ✓ Connected to Socket.IO server, socket.id:', socket.id);
-      setIsConnected(true);
-
       // Reset clock sync state and re-synchronise on every (re)connect
       syncCompleteRef.current = false;
       clockOffsetRef.current = 0;
       syncClock().catch(() => {});
 
-      // Try to reconnect to existing session if available
-      const storedPlayerId = storage.getItem(playerIdKey);
-      const storedPlayerName = storage.getItem(playerNameKey);
-      const storedGameId = roomId ?? (storage.getItem(STORAGE_KEYS.GAME_ID) || 'default');
-
-      if (storedPlayerId && storedPlayerName) {
-        console.log('[Socket] Attempting to reconnect as player:', storedPlayerName, storedPlayerId);
-        socket.emit('player:reconnect', {
-          gameId: storedGameId,
-          playerId: storedPlayerId,
-          playerName: storedPlayerName
+      const credentials = role === 'host' ? { hostKey: privateLink.current || localStorage.getItem(hostStorageKey(roomId)) }
+        : role === 'player' ? { playerKey: storage.getItem(playerKey) } : {};
+      socket.timeout(8000).emit('game:join', { gameId: roomId, role, ...credentials },
+        (err: Error | null, result: { ok: boolean; playerId?: string; reason: string }) => {
+          if (!socket.connected) return;
+          if (err) return stop('The game server did not answer. Refresh to reconnect.');
+          if (!result.ok) return stop(result.reason);
+          if (privateLink.current) {
+            localStorage.setItem(hostStorageKey(roomId), privateLink.current);
+            privateLink.current = null;
+            navigate({ search: '' }, { replace: true });
+          }
+          activeId = result.playerId ?? null;
+          setCurrentPlayerId(activeId);
+          setIsConnected(true);
         });
-      } else {
-        // Join default game room as observer
-        console.log('[Socket] Auto-joining default game room as observer...');
-        socket.emit('game:join', { gameId: storedGameId });
-      }
     });
 
     socket.on('disconnect', () => {
@@ -242,33 +264,25 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
       console.error('[Socket] Connection error:', error);
     });
 
-    const clearPlayer = () => {
-      storage.removeItem(playerIdKey);
-      storage.removeItem(playerNameKey);
-      setCurrentPlayerId(null);
-    };
+    socket.on('game:closed', ({ reason }) => stop(`Game closed. ${reason}`));
+    socket.on('game:denied', ({ reason }) => say(reason));
+    socket.on('player:replaced', () => stop('Your seat is open in another tab. Refresh to play here instead.'));
 
     socket.on('gameState:update', (newGameState: GameState) => {
-      console.log('Received game state update:', newGameState);
-      // The host can remove a lab seat's player without disconnecting its socket.
-      const id = roomId && storage.getItem(playerIdKey);
-      if (id && !newGameState.players.some(p => p.id === id)) clearPlayer();
+      if (activeId && !newGameState.players.some(p => p.id === activeId)) {
+        storage.removeItem(playerKey);
+        activeId = null;
+        setCurrentPlayerId(null);
+      }
       setGameState(newGameState);
+      setReady(true);
     });
 
-    const rememberPlayer = ({ playerId, player }: { playerId: string; player: Player }) => {
+    socket.on('player:joined', ({ playerId, playerKey: key }: { playerId: string; playerKey: string }) => {
+      dismissNotice();
+      activeId = playerId;
       setCurrentPlayerId(playerId);
-      storage.setItem(playerIdKey, playerId);
-      storage.setItem(playerNameKey, player.name);
-    };
-    socket.on('player:joined', dismissNotice);
-    socket.on('player:joined', rememberPlayer);
-    socket.on('player:reconnected', rememberPlayer);
-    
-    // Handle reconnection failure
-    socket.on('player:reconnectFailed', ({ reason }) => {
-      console.warn('Reconnection failed:', reason);
-      clearPlayer();
+      storage.setItem(playerKey, key);
     });
 
     // Early buzz penalty notification
@@ -316,21 +330,13 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [roomId, storage, playerIdKey, playerNameKey, dismissNotice]);
+  }, [roomId, role, storage, playerKey, dismissNotice]);
 
   // --- Player Actions ---
 
-  const joinGame = useCallback((name: string, gameId: string = defaultRoom) => {
-    console.log('joinGame called:', name, gameId, 'socket?', !!socketRef.current);
-    if (!socketRef.current) {
-      console.error('Socket not connected!');
-      return;
-    }
-    
-    setCurrentGameId(gameId);
-    if (!roomId) storage.setItem(STORAGE_KEYS.GAME_ID, gameId);
-    socketRef.current.emit('game:join', { gameId, playerName: name });
-  }, [defaultRoom, roomId, storage]);
+  const joinGame = useCallback((name: string) => {
+    socketRef.current?.emit('player:join', { playerName: name });
+  }, []);
 
   const buzz = useCallback((playerId: string) => {
     console.log('buzz called:', playerId, 'socket?', !!socketRef.current);
@@ -465,11 +471,6 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
     }
     const legacyGameData = await response.json();
     const categories = convertLegacyGame(legacyGameData);
-    const socket = socketRef.current;
-    if (!socket) {
-      throw new Error('Not connected to the game server');
-    }
-
     const rounds = {
       JEOPARDY: categories.filter(c => c.id.startsWith('j-')),
       DOUBLE_JEOPARDY: categories.filter(c => c.id.startsWith('dj-')),
@@ -477,24 +478,22 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
     };
     const title: string = legacyGameData.game_title || `Game ${gameId}`;
 
-    const result = await new Promise<{ ok: boolean; reason?: string; players?: number }>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('The game server did not answer')), 8000);
-      socket.emit('host:loadGame', { gameId: currentGameId, game: { id: gameId, title }, rounds }, (reply: { ok: boolean; reason?: string; players?: number }) => {
-        clearTimeout(timer);
-        resolve(reply);
-      });
-    });
-    if (!result?.ok) {
-      throw new Error(result?.reason || 'The game server could not load this game');
+    async function load(socket: Socket, code: string) {
+      const result: { ok: boolean; reason?: string; players?: number } = await socket.timeout(8000)
+        .emitWithAck('host:loadGame', { gameId: code, game: { id: gameId, title }, rounds });
+      if (!result.ok) throw new Error(result.reason || 'The game server could not load this game');
+      const kept = result.players ?? 0;
+      if (currentGameId) say(
+        kept > 0
+          ? `Loaded ${title}. ${kept} ${kept === 1 ? 'player stays' : 'players stay'} in, with scores reset to $0.`
+          : `Loaded ${title}. Players can join now.`,
+        'info'
+      );
     }
-
-    const kept = result.players ?? 0;
-    say(
-      kept > 0
-        ? `Loaded ${title}. ${kept} ${kept === 1 ? 'player stays' : 'players stay'} in, with scores reset to $0.`
-        : `Loaded ${title}. Players can join now.`,
-      'info'
-    );
+    if (!currentGameId) return createRoom(load);
+    if (!socketRef.current?.connected) throw new Error('Not connected to the game server');
+    await load(socketRef.current, currentGameId);
+    return currentGameId;
   }, [currentGameId]);
 
   const endRound = useCallback(() => {
@@ -525,17 +524,9 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
 
   // --- Player Management Actions ---
   
-  const rejoinAs = useCallback((playerId: string, gameId: string = defaultRoom) => {
-    console.log('rejoinAs called:', playerId, gameId, 'socket?', !!socketRef.current);
-    if (!socketRef.current) {
-      console.error('Socket not connected!');
-      return;
-    }
-    
-    setCurrentGameId(gameId);
-    if (!roomId) storage.setItem(STORAGE_KEYS.GAME_ID, gameId);
-    socketRef.current.emit('player:rejoinAs', { gameId, playerId });
-  }, [defaultRoom, roomId, storage]);
+  const rejoinAs = useCallback((playerId: string) => {
+    socketRef.current?.emit('player:rejoinAs', { playerId });
+  }, []);
   
   const removePlayer = useCallback((playerId: string) => {
     console.log('removePlayer called:', playerId, 'socket?', !!socketRef.current);
@@ -554,6 +545,14 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
     if (!socketRef.current) return;
     socketRef.current.emit('host:addPlayer', { gameId: currentGameId, playerName });
   }, [currentGameId]);
+
+  if (failure || !ready) return (
+    <main className="flex h-full flex-col items-center justify-center gap-5 bg-stage p-5 text-center">
+      <h1 className="font-display text-3xl uppercase text-gold-bright">Game {roomId}</h1>
+      <p role={failure ? 'alert' : 'status'} className="max-w-sm text-lg">{failure || 'Connecting to the game…'}</p>
+      <Button asChild variant="outline"><Link to="/">Back to home</Link></Button>
+    </main>
+  );
 
   return (
     <GameContext.Provider value={{
@@ -595,7 +594,12 @@ export const GameProvider = ({ children, roomId, seat = 'guest', scheduleBuzz }:
       renamePlayer,
       addPlayer
     }}>
-      {children}
+      {roomId && role !== 'host' ? (
+        <div className="flex h-full flex-col">
+          {gameState.hostAwayUntil && <HostAway until={gameState.hostAwayUntil} />}
+          <div className="min-h-0 flex-1">{children}</div>
+        </div>
+      ) : children}
     </GameContext.Provider>
   );
 };

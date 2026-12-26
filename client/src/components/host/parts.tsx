@@ -1,18 +1,19 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { CheckIcon, ExternalLinkIcon, FlagIcon, LibraryIcon, MenuIcon, UsersIcon, WifiIcon, WifiOffIcon } from 'lucide-react';
+import { CheckIcon, ExternalLinkIcon, FlagIcon, LibraryIcon, LockIcon, MenuIcon, QrCodeIcon, UsersIcon, WifiIcon, WifiOffIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { useGame } from '@/services/gameService';
+import { useGame, useLibraryRoot } from '@/services/gameService';
 import { GamePhase } from '@/types';
 import type { GameState } from '@/types';
 import { outIds, playerById, roundName, usd } from '@/utils/game';
 
 export const hostTitle = (g: GameState) => (g.phase === GamePhase.GAME_OVER ? 'Game over' : g.categories.length === 0 ? 'New game' : roundName(g.round));
 
-export function HostBar({ onMenu, wide }: { onMenu: () => void; wide?: boolean }) {
+export function HostBar({ onMenu, onInvite, wide }: { onMenu: () => void; onInvite: () => void; wide?: boolean }) {
   const { gameState: g, isConnected } = useGame();
+  const root = useLibraryRoot();
   const total = g.players.length;
   const online = g.players.filter((p) => p.isConnected !== false).length;
   const all = online === total;
@@ -21,26 +22,30 @@ export function HostBar({ onMenu, wide }: { onMenu: () => void; wide?: boolean }
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-studio-900 pl-4 pr-1">
       <div className="min-w-0">
         <h1 className="truncate font-ui text-lg font-bold uppercase leading-none tracking-[0.06em]">{hostTitle(g)}</h1>
-        <p className={cn('mt-0.5 flex items-center gap-1 text-[0.8125rem] leading-none', ok ? 'text-ok' : 'text-warn')} role="status">
+        <p className={cn('mt-0.5 flex items-center gap-1 text-[0.8125rem] leading-tight', ok ? 'text-ok' : 'text-warn')} role="status">
           {ok ? <WifiIcon className="size-3.5" aria-hidden /> : <WifiOffIcon className="size-3.5" aria-hidden />}
-          {!isConnected ? 'Reconnecting to the server' : all ? `${total} ${total === 1 ? 'player' : 'players'} connected` : `${online} of ${total} connected`}
+          <span className="truncate">{!isConnected ? 'Reconnecting to the server' : all ? `${total} ${total === 1 ? 'player' : 'players'} connected` : `${online} of ${total} connected`}</span>
         </p>
       </div>
       <div className="flex items-center gap-1">
         {wide && (
           <>
             <Button asChild variant="ghost">
-              <Link to="/seasons">
+              <Link to={`${root}/seasons`}>
                 <LibraryIcon /> Browse games
               </Link>
             </Button>
             <Button asChild variant="ghost">
-              <a href="#/board" target="_blank" rel="noreferrer">
+              <a href={`#/board/${g.gameId}`} target="_blank" rel="noreferrer">
                 Audience board <ExternalLinkIcon />
               </a>
             </Button>
           </>
         )}
+        <Button variant="outline" className="gap-1.5 px-2" onClick={onInvite} aria-label={`Invite to game ${g.gameId}`}>
+          {g.locked ? <LockIcon /> : <QrCodeIcon />} <span className="max-[360px]:sr-only">Invite</span>
+          <span className="font-display text-xl font-normal text-gold-bright">{g.gameId}</span>
+        </Button>
         <Button variant="ghost" size="icon" aria-label="Game menu and settings" onClick={onMenu}>
           <MenuIcon />
         </Button>
@@ -78,7 +83,7 @@ export function HostScores({ onOpen }: { onOpen: () => void }) {
   if (n === 0) {
     return (
       <div className="flex shrink-0 items-center gap-2 border-b bg-studio-950 px-3 py-2">
-        <p className="flex h-11 min-w-0 flex-1 items-center px-1 text-[0.9375rem] text-muted-foreground">No players yet. Players join from /#/play, or add them here.</p>
+        <p className="flex h-11 min-w-0 flex-1 items-center px-1 text-[0.9375rem] text-muted-foreground">No players yet. Share the code or add players here.</p>
         <Button variant="outline" onClick={onOpen}>
           Add players
         </Button>
@@ -166,7 +171,7 @@ export function ScoresPanel({ onManage }: { onManage: () => void }) {
         </Button>
       </div>
       {n === 0 ? (
-        <p className="px-3 pb-3 text-[0.9375rem] leading-snug text-muted-foreground">No players yet. Players join from /#/play, or add them under Manage players.</p>
+        <p className="px-3 pb-3 text-[0.9375rem] leading-snug text-muted-foreground">No players yet. Share the game code or add players under Manage players.</p>
       ) : (
         <ul className="grid min-h-0 grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-1.5 overflow-y-auto px-3 pb-3">
           {g.players.map((p) => {

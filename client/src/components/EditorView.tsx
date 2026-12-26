@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { LoadingState, StatusLine } from './admin/Page';
+import { useLibraryRoot } from '@/services/gameService';
 
 type GameRound = 'J' | 'DJ' | 'FJ';
 
@@ -105,6 +106,7 @@ function countClues(game: GameData) {
 const EditorView: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
+  const root = useLibraryRoot();
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Editor state
@@ -178,7 +180,7 @@ const EditorView: React.FC = () => {
 
       // Update URL if this was a new game
       if (!id) {
-        navigate(`/editor/${result.id}`, { replace: true });
+        navigate(`${root}/editor/${result.id}`, { replace: true });
       }
     } catch (err) {
       setStatus({ tone: 'error', text: `Could not save the game: ${err instanceof Error ? err.message : 'Unknown error'}` });
@@ -204,7 +206,7 @@ const EditorView: React.FC = () => {
         throw new Error(errorData.error || 'Failed to delete game');
       }
 
-      navigate('/seasons/00');
+      navigate(`${root}/seasons/00`);
     } catch (err) {
       setConfirmDelete(false);
       setStatus({ tone: 'error', text: `Could not delete the game: ${err instanceof Error ? err.message : 'Unknown error'}` });
@@ -333,7 +335,7 @@ const EditorView: React.FC = () => {
                 </Button>
               )}
               <Button asChild variant="ghost">
-                <Link to="/seasons/00">Close</Link>
+                <Link to={`${root}/seasons/00`}>Close</Link>
               </Button>
             </div>
           </div>

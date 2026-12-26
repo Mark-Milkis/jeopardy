@@ -305,19 +305,15 @@ const PlayerView: React.FC = () => {
   const isLockedOut = lockedUntil > Date.now();
   const uid = React.useId();
 
+  const disconnected = useRef(false);
   useEffect(() => {
-    if (player && isConnected && localStorage.getItem('jeopardy_player_id') === player.id) {
-      if (sessionStorage.getItem('was_disconnected') === 'true') {
-        setShowReconnected(true);
-        sessionStorage.removeItem('was_disconnected');
-        const t = setTimeout(() => setShowReconnected(false), 3000);
-        return () => clearTimeout(t);
-      }
+    if (!isConnected && currentPlayerId) disconnected.current = true;
+    if (isConnected && disconnected.current) {
+      disconnected.current = false;
+      setShowReconnected(true);
+      const timer = setTimeout(() => setShowReconnected(false), 3000);
+      return () => clearTimeout(timer);
     }
-  }, [player, isConnected]);
-
-  useEffect(() => {
-    if (!isConnected && currentPlayerId) sessionStorage.setItem('was_disconnected', 'true');
   }, [isConnected, currentPlayerId]);
 
   // Clear the optimistic state and buzz the phone when the server confirms the outcome
@@ -360,19 +356,19 @@ const PlayerView: React.FC = () => {
     return (
       <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-studio-900 px-4">
-          <span className="font-ui text-lg font-bold uppercase tracking-[0.06em]">Jeopardy Pro</span>
+          <span className="font-ui text-lg font-bold uppercase tracking-[0.06em]">Game {g.gameId}</span>
           <span className={cn('flex items-center gap-1.5 text-[0.8125rem]', isConnected ? 'text-ok' : 'text-warn')} role="status">
             <span className={cn('size-2.5 rounded-full', isConnected ? 'bg-ok' : 'bg-warn')} aria-hidden />
             {isConnected ? 'Connected' : 'Connecting to the server'}
           </span>
         </header>
-        <Centered className="justify-start pt-6">
-          <Heading>Join the game</Heading>
+        <Centered className="mx-auto w-full max-w-md justify-start pt-6">
+          <Heading>{g.locked ? 'Game locked' : 'Join the game'}</Heading>
           <p className="-mt-2 text-base text-muted-foreground">
             {online} {online === 1 ? 'player' : 'players'} in the game
           </p>
           {notice && <NoticeLine onDismiss={dismissNotice}>{notice}</NoticeLine>}
-          <form
+          {g.locked ? <p role="status">The host has paused new players. You can join here when the host unlocks the game.</p> : <form
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
@@ -386,8 +382,8 @@ const PlayerView: React.FC = () => {
             <Button size="lg" className="w-full" type="submit" disabled={!isConnected || !name.trim()}>
               Join game
             </Button>
-          </form>
-          {away.length > 0 && (
+          </form>}
+          {!g.locked && away.length > 0 && (
             <section aria-label="Rejoin an existing player">
               <h3 className="mb-1.5 font-ui text-base font-bold uppercase tracking-[0.06em] text-studio-200">Dropped out? Rejoin as</h3>
               {away.length > 6 && (
@@ -458,8 +454,8 @@ const PlayerView: React.FC = () => {
   } else if (g.phase === GamePhase.BOARD || !g.activeClueId) {
     view = (
       <Centered>
-        <Heading>{control ? 'You pick next' : 'Waiting for a clue'}</Heading>
-        <p className="text-base leading-snug text-muted-foreground">{control ? 'Tell the host which clue you want.' : 'The host will pick the next clue from the board.'}</p>
+        <Heading>{!g.categories.length ? `You’re in game ${g.gameId}` : control ? 'You pick next' : 'Waiting for a clue'}</Heading>
+        <p className="text-base leading-snug text-muted-foreground">{!g.categories.length ? 'Waiting for the host to start the game.' : control ? 'Tell the host which clue you want.' : 'The host will pick the next clue from the board.'}</p>
         {control && (
           <Badge className="self-start">
             <FlagIcon aria-hidden /> In control

@@ -10,11 +10,12 @@ import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Sheet } from '@/components/jeopardy/sheet';
 import { cn } from '@/lib/utils';
-import { useGame } from '@/services/gameService';
+import { useGame, useLibraryRoot } from '@/services/gameService';
 import { GamePhase } from '@/types';
 import type { Player } from '@/types';
 import { outIds, rankOf, sortedByScore, usd } from '@/utils/game';
 import { Notice, PlayerName } from './parts';
+import { RoomInvite } from '../RoomInvite';
 
 type SheetProps = { open: boolean; onOpenChange: (open: boolean) => void; container: HTMLElement | null };
 
@@ -138,7 +139,7 @@ export function ScoresSheet({ open, onOpenChange, container }: SheetProps) {
           </div>
         )}
         <ul className="divide-y rounded-md border bg-studio-950">
-          {n === 0 && <li className="px-3 py-4 text-[0.9375rem] text-muted-foreground">No players yet. Players join from /#/play, or add one below.</li>}
+          {n === 0 && <li className="px-3 py-4 text-[0.9375rem] text-muted-foreground">No players yet. Share the game code or add one below.</li>}
           {n > 0 && list.length === 0 && <li className="px-3 py-4 text-[0.9375rem] text-muted-foreground">No player matches “{query}”.</li>}
           {list.map((p) => (
             <PlayerRow key={p.id} p={p} rank={order === 'score' ? rankOf(g.players, p.id) : undefined} isControl={p.id === g.controlPlayerId} isOut={out.includes(p.id)} />
@@ -181,6 +182,20 @@ function SettingRow({ label, children, checked, onChange }: { label: string; chi
   );
 }
 
+export function InviteSheet(props: SheetProps) {
+  const { gameState: g, updateSettings } = useGame();
+  return (
+    <Sheet {...props} title={`Invite to game ${g.gameId}`} description="Players can scan the QR code or enter the game code on the home screen.">
+      <SettingRow label="Lock game" checked={g.locked} onChange={locked => updateSettings({ locked })}>
+        Block new players. Existing players can still reconnect on their devices.
+      </SettingRow>
+      <div className="flex flex-col items-center gap-3 border-t p-4">
+        {props.open && <RoomInvite hostLink />}
+      </div>
+    </Sheet>
+  );
+}
+
 function PenaltyRow() {
   const { gameState: g, updateSettings } = useGame();
   const id = React.useId();
@@ -220,6 +235,7 @@ function PenaltyRow() {
 
 export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
   const { gameState: g, updateSettings, endRound, resetGame } = useGame();
+  const root = useLibraryRoot();
   const [confirm, setConfirm] = React.useState(false);
   React.useEffect(() => {
     if (!open) setConfirm(false);
@@ -278,13 +294,13 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
         </section>
         <section aria-label="Other screens" className="grid grid-cols-2 gap-2 p-3">
           <Button asChild variant="ghost">
-            <Link to="/seasons">Browse games</Link>
+            <Link to={`${root}/seasons`}>Browse games</Link>
           </Button>
           <Button asChild variant="ghost">
             <Link to="/">Home</Link>
           </Button>
           <Button asChild variant="ghost" className="col-span-2">
-            <a href="#/board" target="_blank" rel="noreferrer">
+            <a href={`#/board/${g.gameId}`} target="_blank" rel="noreferrer">
               Audience board <ExternalLinkIcon />
             </a>
           </Button>

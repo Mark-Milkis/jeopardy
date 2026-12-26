@@ -1,9 +1,11 @@
 import React from 'react';
 import HostView from './HostView';
 import PlayerView from './PlayerView';
+import { GameProvider, useGame } from '@/services/gameService';
 
-/** Host and a player phone in one window, sharing the regular game session. */
+/** Host and player share a game, never a socket or credentials. */
 const DeveloperView: React.FC = () => {
+  const { gameState: { gameId } } = useGame();
   return (
     <div className="flex h-full w-full gap-1 overflow-hidden bg-grout">
       <div className="relative min-w-0 flex-1">
@@ -14,13 +16,13 @@ const DeveloperView: React.FC = () => {
         <div className="border-b pb-3">
           <h2 className="font-display text-2xl uppercase leading-none text-gold-bright">Dev console</h2>
           <p className="mt-1.5 text-[0.9375rem] text-muted-foreground">
-            {import.meta.env.DEV && !new URLSearchParams(location.search).has('lab') ?
+            {import.meta.env.DEV ?
               <>For more players, open the <a className="underline" href="#/lab">multiplayer lab</a>.</> :
-              'For more players, open /#/play on separate devices.'}
+              `For more players, join game ${gameId} on separate devices.`}
           </p>
         </div>
         <div className="min-h-[34rem] flex-1 overflow-hidden rounded-[1.75rem] border-[6px] border-grout bg-background shadow-sheet">
-          <PlayerView />
+          <GameProvider roomId={gameId} seat="console"><PlayerView /></GameProvider>
         </div>
       </aside>
     </div>

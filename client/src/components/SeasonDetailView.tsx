@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import GamePreviewModal from './GamePreviewModal';
+import { useLibraryRoot } from '@/services/gameService';
 import { EmptyState, ErrorState, LoadingState, Page, StatusLine } from './admin/Page';
 
 interface Game {
@@ -140,6 +141,7 @@ function GameStatus({ game }: { game: Game }) {
 }
 
 const SeasonDetailView: React.FC = () => {
+  const root = useLibraryRoot();
   const { seasonId } = useParams<{ seasonId: string }>();
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState(true);
@@ -204,13 +206,13 @@ const SeasonDetailView: React.FC = () => {
         <>
           {isCustomGamesSection && (
             <Button asChild>
-              <Link to="/editor">
+              <Link to={`${root}/editor`}>
                 <PlusIcon /> Create new game
               </Link>
             </Button>
           )}
           <Button asChild variant="outline">
-            <Link to="/seasons">
+            <Link to={`${root}/seasons`}>
               <ArrowLeftIcon /> Seasons
             </Link>
           </Button>
@@ -234,7 +236,7 @@ const SeasonDetailView: React.FC = () => {
           action={
             isCustomGamesSection && (
               <Button asChild size="lg">
-                <Link to="/editor">Create your first game</Link>
+                <Link to={`${root}/editor`}>Create your first game</Link>
               </Button>
             )
           }
@@ -272,7 +274,7 @@ const SeasonDetailView: React.FC = () => {
                     {isCustomGamesSection && (
                       <>
                         <Button asChild variant="outline" size="sm" className="max-md:h-11 max-md:flex-1">
-                          <Link to={`/editor/${game.id}`}>Edit</Link>
+                          <Link to={`${root}/editor/${game.id}`}>Edit</Link>
                         </Button>
                         <Button variant="outline-destructive" size="sm" className="max-md:h-11 max-md:flex-1" disabled={deletingGameId === game.id} onClick={() => setToDelete(game)}>
                           {deletingGameId === game.id ? 'Deleting…' : 'Delete'}

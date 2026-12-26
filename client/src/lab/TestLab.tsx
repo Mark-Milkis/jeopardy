@@ -5,13 +5,12 @@ import { ArrowLeftIcon, BotIcon, ClipboardListIcon, ExternalLinkIcon, PlusIcon, 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { GameProvider, useGame } from '@/services/gameService';
+import { useGame } from '@/services/gameService';
 import { GamePhase } from '@/types';
-import { buzzDelaySeconds, playerById } from '@/utils/game';
+import { buzzDelaySeconds, finalClue, playerById } from '@/utils/game';
 import { PhoneLink } from './PhoneLink';
 import { PlayerSeat, type Seat } from './PlayerSeat';
 
-const LAB_KEY = 'multiplayer-lab-v1';
 const id = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('');
 
 function createSeat(name: string, index: number, bot = false): Seat {
@@ -20,33 +19,17 @@ function createSeat(name: string, index: number, bot = false): Seat {
   return { key: id(), name, bot, reaction, delay, wager: 50, accuracy: 75 };
 }
 
-function initialLab(): { roomId: string; seats: Seat[] } {
-  const saved = sessionStorage.getItem(LAB_KEY);
-  if (saved) return JSON.parse(saved);
-  return { roomId: `lab-${id()}`, seats: ['Maya', 'Theo', 'Jules'].map((name, i) => createSeat(name, i)) };
-}
-
 export default function TestLab() {
-  const [{ roomId, seats }, setLab] = React.useState(initialLab);
-  React.useEffect(() => {
-    sessionStorage.setItem(LAB_KEY, JSON.stringify({ roomId, seats }));
-  }, [roomId, seats]);
-
-  return (
-    <GameProvider roomId={roomId} seat="monitor">
-      <Lab roomId={roomId} seats={seats} setSeats={update => setLab(lab => ({ ...lab, seats: update(lab.seats) }))} />
-    </GameProvider>
-  );
-}
-
-type LabProps = {
-  roomId: string;
-  seats: Seat[];
-  setSeats: (update: (seats: Seat[]) => Seat[]) => void;
-};
-
-function Lab({ roomId, seats, setSeats }: LabProps) {
   const { gameState: game, isConnected, removePlayer } = useGame();
+  const roomId = game.gameId;
+  const key = `multiplayer-lab:${roomId}`;
+  const [seats, setSeats] = React.useState<Seat[]>(() => {
+    const saved = sessionStorage.getItem(key);
+    return saved ? JSON.parse(saved) : ['Maya', 'Theo', 'Jules'].map((name, i) => createSeat(name, i));
+  });
+  React.useEffect(() => {
+    sessionStorage.setItem(key, JSON.stringify(seats));
+  }, [key, seats]);
   const [name, setName] = React.useState('');
   const host = React.useRef<HTMLElement>(null);
   const players = React.useRef<HTMLElement>(null);
@@ -56,7 +39,7 @@ function Lab({ roomId, seats, setSeats }: LabProps) {
   const allBots = seats.length > 0 && seats.every(s => s.bot);
   const names = new Set([...seats, ...game.players].map(p => p.name.toLowerCase()));
   const duplicate = names.has(name.trim().toLowerCase());
-  const screen = (role: string) => `?lab=${roomId}#/${role}`;
+  const screen = (role: string) => `#/${role}/${roomId}`;
 
   function addBots() {
     const bots: Seat[] = [];
@@ -80,7 +63,7 @@ function Lab({ roomId, seats, setSeats }: LabProps) {
           <Button variant="ghost" className="px-3 lg:hidden" onClick={() => host.current?.scrollIntoView()}>Host</Button>
           <Button variant="ghost" className="px-3 lg:hidden" onClick={() => players.current?.scrollIntoView()}>Players</Button>
         </div>
-        <PhoneLink roomId={roomId} />
+        <PhoneLink />
       </header>
 
       <main className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-3 pb-4 sm:px-5 lg:grid-cols-[clamp(22rem,28vw,26rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
@@ -144,6 +127,7 @@ function Lab({ roomId, seats, setSeats }: LabProps) {
                 <PlayerSeat
                   key={seat.key}
                   roomId={roomId}
+                  finalResponse={finalClue(game)?.clue.answer}
                   seat={seat}
                   update={changes => setSeats(previous => previous.map(s => s.key === seat.key ? { ...s, ...changes } : s))}
                   remove={playerId => {

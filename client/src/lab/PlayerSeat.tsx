@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { GameProvider, useGame } from '@/services/gameService';
 import { BuzzerStatus, GamePhase } from '@/types';
-import { ddMax, ddStep, finalClue, finalStep, hasAnswer, hasWager, maxFinalWager, playerById } from '@/utils/game';
+import { ddMax, ddStep, finalStep, hasAnswer, hasWager, maxFinalWager, playerById } from '@/utils/game';
 
 export type Seat = {
   key: string;
@@ -24,6 +24,7 @@ export type Seat = {
 
 type SeatProps = {
   seat: Seat;
+  finalResponse?: string; // Supplied by the lab's host monitor, not the player socket.
   update: (changes: Partial<Seat>) => void;
   remove: (id: string | null) => void;
 };
@@ -51,7 +52,7 @@ export function PlayerSeat({ roomId, ...props }: SeatProps & { roomId: string })
   );
 }
 
-function Screen({ seat, update, remove, cancel }: SeatProps & { cancel: () => void }) {
+function Screen({ seat, finalResponse, update, remove, cancel }: SeatProps & { cancel: () => void }) {
   const { gameState: game, currentPlayerId, joinGame, isConnected, notice } = useGame();
   const player = playerById(game, currentPlayerId);
   const joined = React.useRef(false);
@@ -79,7 +80,7 @@ function Screen({ seat, update, remove, cancel }: SeatProps & { cancel: () => vo
     )}>
       <div className="min-h-0 flex-1">
         <PlayerView />
-        {seat.bot && player && isConnected && <Bot seat={seat} />}
+        {seat.bot && player && isConnected && <Bot seat={seat} finalResponse={finalResponse} />}
       </div>
       <footer className="flex items-center gap-1 border-t px-2 py-1">
         <Label htmlFor={uid} className="flex min-h-11 cursor-pointer items-center gap-2">
@@ -95,7 +96,7 @@ function Screen({ seat, update, remove, cancel }: SeatProps & { cancel: () => vo
   );
 }
 
-function Bot({ seat }: { seat: Seat }) {
+function Bot({ seat, finalResponse }: Pick<SeatProps, 'seat' | 'finalResponse'>) {
   const { gameState: game, currentPlayerId, buzz, submitDailyDoubleWager, submitWager, submitFinalAnswer } = useGame();
   const player = playerById(game, currentPlayerId);
   const step = finalStep(game);
@@ -105,7 +106,7 @@ function Bot({ seat }: { seat: Seat }) {
     ddStep(game) === 'wager' && game.dailyDoubleSubmittedWager == null
     ? Math.max(5, Math.floor(ddMax(game, player) * seat.wager / 100)) : null;
   const wager = player && step === 'wagers' && !hasWager(player) ? Math.floor(maxFinalWager(player) * seat.wager / 100) : null;
-  const answer = player && step === 'clue' && !hasAnswer(player) ? finalClue(game)?.clue.answer : null;
+  const answer = player && step === 'clue' && !hasAnswer(player) ? finalResponse : null;
 
   React.useEffect(() => {
     if (!currentPlayerId || (!canBuzz && dailyWager === null && wager === null && !answer)) return;

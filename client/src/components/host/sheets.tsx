@@ -282,7 +282,7 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
             <Link to="/">Home</Link>
           </Button>
           <Button asChild variant="ghost" className="col-span-2">
-            <a href="/#/board" target="_blank" rel="noreferrer">
+            <a href="#/board" target="_blank" rel="noreferrer">
               Audience board <ExternalLinkIcon />
             </a>
           </Button>

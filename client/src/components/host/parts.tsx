@@ -35,7 +35,7 @@ export function HostBar({ onMenu, wide }: { onMenu: () => void; wide?: boolean }
               </Link>
             </Button>
             <Button asChild variant="ghost">
-              <a href="/#/board" target="_blank" rel="noreferrer">
+              <a href="#/board" target="_blank" rel="noreferrer">
                 Audience board <ExternalLinkIcon />
               </a>
             </Button>

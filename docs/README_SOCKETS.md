@@ -245,8 +245,8 @@ Current implementation uses in-memory state. For production:
 
 - Use browser dev tools Network tab to inspect Socket.IO frames
 - Add `socket.on('*', (event, data) => console.log(event, data))` for debugging
-- Test with multiple browser windows to simulate multiple clients
-- Use the Developer View (`/#/dev`) to test all interfaces in one window
+- Use the [multiplayer lab](../README.md#rehearse-a-multiplayer-game) (`/#/lab`, development only) for separate player sockets and identities. Regular tabs share the saved player ID.
+- Use the Developer View (`/#/dev`) for the host and one player in the normal room.
 
 ## Future Enhancements
 

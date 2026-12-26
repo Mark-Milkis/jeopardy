@@ -352,6 +352,9 @@ module.exports = function(io) {
       };
 
       if (!player) return reject('Player not found.', null);
+      if (currentGameId !== gameId || currentPlayerId !== playerId || player.socketId !== socket.id || !player.isConnected) {
+        return reject('Submit the wager from the selected player’s connected device.', null);
+      }
       const max = dailyDoubleMaxWager(game, player);
       if (game.phase !== GamePhase.DAILY_DOUBLE || game.dailyDoublePlayerId !== playerId) {
         return reject('There is no Daily Double waiting for your wager.', max);
@@ -387,8 +390,9 @@ module.exports = function(io) {
         const game = getGame(currentGameId);
         const player = game.players.find(p => p.id === currentPlayerId);
         
-        if (player) {
+        if (player && player.socketId === socket.id) {
           player.isConnected = false;
+          player.socketId = null;
           console.log(`Player ${player.name} (${currentPlayerId}) marked as disconnected`);
           broadcastGameState(io, currentGameId);
         }

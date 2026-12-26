@@ -28,7 +28,7 @@ The server maintains game state in memory and broadcasts updates to all connecte
 - `game:join` - Join a game room (with optional playerName)
 - `player:buzz` - Player attempts to buzz in
 - `player:submitWager` - Submit a Final Jeopardy wager
-- `player:submitDailyDoubleWager` - `{ gameId, playerId, amount }`, optional ack. Daily Double wager from the player's own device. Accepted only in the `DAILY_DOUBLE` phase, from the player the host picked, before the clue is shown; `amount` is a whole number from $5 to the larger of the player's score and $1,000 ($2,000 in Double Jeopardy!). Stored as `dailyDoubleSubmittedWager` until the host shows the clue. Rejections reply `{ ok: false, reason, min, max }` and emit `player:dailyDoubleWagerRejected`.
+- `player:submitDailyDoubleWager` - `{ gameId, playerId, amount }`, optional ack. Send on the selected player's active socket in this room, not the host's or a previous connection. Accepted only in `DAILY_DOUBLE` before the clue is shown; `amount` is a whole number from $5 to the larger of the player's score and $1,000 ($2,000 in Double Jeopardy!). Stored as `dailyDoubleSubmittedWager` until the host shows the clue. Rejections reply `{ ok: false, reason, min, max }` and emit `player:dailyDoubleWagerRejected`.
 - `player:submitFinalAnswer` - Submit Final Jeopardy answer
 
 **Host Actions:**

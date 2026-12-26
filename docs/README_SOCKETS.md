@@ -203,7 +203,7 @@ Current implementation uses in-memory state. For production:
 5. Server updates activePlayerId, sets player as WINNER
 6. Host judges answer → `host:handleJudgment(true/false)`
 7. If correct: return to BOARD, mark clue complete
-8. If incorrect: rearm buzzers for other players
+8. If incorrect: rearm buzzers for the players who have not tried this clue. Each player gets one attempt per clue: the server keeps everyone in `missedPlayerIds` out (status `LOSER`, buzzes ignored) until the next clue, including after `host:cancelBuzz`.
 
 ### Daily Double Flow
 

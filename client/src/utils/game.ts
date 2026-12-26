@@ -92,3 +92,6 @@ export const toTv = (ps: Player[]): TvPlayer[] => ps.map(({ id, name, score }) =
 
 /** Players who can still buzz on the open clue. */
 export const canBuzz = (g: GameState) => g.players.filter((p) => p.isConnected !== false && !(g.missedPlayerIds ?? []).includes(p.id));
+
+/** Players out of the open clue: one attempt per clue, so a miss keeps them out until the next clue. */
+export const outIds = (g: GameState): string[] => (g.phase === 'CLUE' && g.round !== 'FINAL_JEOPARDY' ? (g.missedPlayerIds ?? []) : []);

@@ -57,7 +57,7 @@ function createDefaultGameState(gameId = 'default') {
     showScoresOnBoard: false, // Host setting: show the score strip on the audience board
     showControl: true,        // Host setting: show who has control of the board
     controlPlayerId: null,    // Last player to answer correctly (picks the next clue)
-    missedPlayerIds: [],      // Players who answered the current clue incorrectly (display only)
+    missedPlayerIds: [],      // Players who answered the current clue incorrectly; one attempt per clue, so they stay out until the next clue
     armTimestamp: null,   // Server time when buzzers were last armed
     pendingWinner: null,  // { playerId, effectiveBuzzTime } during arbitration window
   };
@@ -239,6 +239,9 @@ module.exports = function(io) {
       const player = game.players.find(p => p.id === playerId);
       if (!player) return;
 
+      // One attempt per clue: a player who already answered this clue incorrectly cannot buzz again until the next clue
+      if (game.missedPlayerIds.includes(playerId)) return;
+
       // 2. Check for lockout/penalty
       const now = Date.now();
       if (player.lockedOutUntil && player.lockedOutUntil > now) {
@@ -413,6 +416,7 @@ module.exports = function(io) {
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
       game.dailyDoubleSubmittedWager = null;
+      game.missedPlayerIds = [];
       game.armTimestamp = null;
       game.pendingWinner = null;
 
@@ -432,17 +436,18 @@ module.exports = function(io) {
       game.pendingWinner = null;
       
       game.players.forEach(p => {
+        const isOut = game.missedPlayerIds.includes(p.id); // Already tried this clue
         const isPenalized = p.lockedOutUntil && p.lockedOutUntil > now;
-        p.buzzerStatus = isPenalized ? BuzzerStatus.LOCKED : BuzzerStatus.ARMED;
+        p.buzzerStatus = isOut ? BuzzerStatus.LOSER : isPenalized ? BuzzerStatus.LOCKED : BuzzerStatus.ARMED;
         
         // Schedule penalty release
-        if (isPenalized) {
+        if (isPenalized && !isOut) {
           const delay = p.lockedOutUntil - now;
           setTimeout(() => {
             const currentGame = getGame(gameId);
             if (currentGame.buzzersOpen && !currentGame.activePlayerId) {
               const player = currentGame.players.find(pl => pl.id === p.id);
-              if (player) {
+              if (player && !currentGame.missedPlayerIds.includes(player.id)) {
                 player.buzzerStatus = BuzzerStatus.ARMED;
                 broadcastGameState(io, gameId);
               }
@@ -513,16 +518,14 @@ module.exports = function(io) {
             p.buzzerStatus = BuzzerStatus.IDLE;
           });
         } else {
-          // Wrong answer - reopen buzzers
+          // Wrong answer - reopen buzzers for everyone who has not tried this clue yet.
+          // Each player gets one attempt per clue, so earlier misses stay out too.
           if (!game.missedPlayerIds.includes(player.id)) game.missedPlayerIds.push(player.id);
-          player.buzzerStatus = BuzzerStatus.LOSER;
           game.buzzersOpen = true;
           game.activePlayerId = null;
           
           game.players.forEach(p => {
-            if (p.id !== player.id) {
-              p.buzzerStatus = BuzzerStatus.ARMED;
-            }
+            p.buzzerStatus = game.missedPlayerIds.includes(p.id) ? BuzzerStatus.LOSER : BuzzerStatus.ARMED;
           });
         }
       }
@@ -536,8 +539,9 @@ module.exports = function(io) {
       game.buzzersOpen = true;
       game.activePlayerId = null;
       
+      // The cancelled buzz costs nothing, but players who already missed this clue stay out
       game.players.forEach(p => {
-        p.buzzerStatus = BuzzerStatus.ARMED;
+        p.buzzerStatus = game.missedPlayerIds.includes(p.id) ? BuzzerStatus.LOSER : BuzzerStatus.ARMED;
       });
       
       broadcastGameState(io, gameId);
@@ -571,6 +575,7 @@ module.exports = function(io) {
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
       game.dailyDoubleSubmittedWager = null;
+      game.missedPlayerIds = [];
       
       game.players.forEach(p => {
         p.buzzerStatus = BuzzerStatus.IDLE;

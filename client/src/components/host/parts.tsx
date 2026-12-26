@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { useGame } from '@/services/gameService';
 import { GamePhase } from '@/types';
 import type { GameState } from '@/types';
-import { playerById, roundName, usd } from '@/utils/game';
+import { outIds, playerById, roundName, usd } from '@/utils/game';
 
 export const hostTitle = (g: GameState) => (g.phase === GamePhase.GAME_OVER ? 'Game over' : g.categories.length === 0 ? 'New game' : roundName(g.round));
 
@@ -49,15 +49,20 @@ export function HostBar({ onMenu, wide }: { onMenu: () => void; wide?: boolean }
   );
 }
 
-/** Who is answering and who is in control, for the phone strip and the large-screen panel. */
+/** Who is answering, who is in control and who is out of the open clue, for the phone strip and the large-screen panel. */
 export function useSpotlight() {
   const { gameState: g } = useGame();
   const ddActive = g.phase === GamePhase.DAILY_DOUBLE && !!g.dailyDoublePlayerId;
   const answeringId = g.phase === GamePhase.CLUE ? g.activePlayerId : ddActive ? g.dailyDoublePlayerId : null;
-  return { answeringId, controlId: g.controlPlayerId ?? null };
+  return { answeringId, controlId: g.controlPlayerId ?? null, out: outIds(g) };
 }
 
 const nameCls = 'font-ui font-semibold uppercase leading-none tracking-[0.04em]';
+
+/** The word that goes with the dimming, so "out of this clue" never relies on opacity alone. */
+function OutTag({ className }: { className?: string }) {
+  return <span className={cn('shrink-0 font-ui text-[0.8125rem] font-bold uppercase leading-none tracking-[0.08em] text-incorrect-bright', className)}>Out</span>;
+}
 
 /**
  * Scores on the phone. Up to four players show as chips; any more collapse into one summary bar,
@@ -65,7 +70,7 @@ const nameCls = 'font-ui font-semibold uppercase leading-none tracking-[0.04em]'
  */
 export function HostScores({ onOpen }: { onOpen: () => void }) {
   const { gameState: g } = useGame();
-  const { answeringId, controlId } = useSpotlight();
+  const { answeringId, controlId, out } = useSpotlight();
   const n = g.players.length;
   const answering = playerById(g, answeringId);
   const control = playerById(g, controlId);
@@ -87,23 +92,27 @@ export function HostScores({ onOpen }: { onOpen: () => void }) {
         {g.players.map((p) => {
           const isAnswering = p.id === answeringId;
           const isControl = p.id === controlId;
+          const isOut = out.includes(p.id);
           return (
             <li key={p.id} className="min-w-0 flex-1">
               <button
                 type="button"
                 onClick={onOpen}
-                aria-label={`${p.name}, ${usd(p.score)}${isControl ? ', in control' : ''}${isAnswering ? ', answering' : ''}. Open scores`}
+                aria-label={`${p.name}, ${usd(p.score)}${isControl ? ', in control' : ''}${isAnswering ? ', answering' : ''}${isOut ? ', out of this clue' : ''}. Open scores`}
                 className={cn(
                   'flex h-14 w-full cursor-pointer flex-col items-start justify-center rounded-md border-2 px-2.5 text-left transition-colors',
-                  isAnswering ? 'border-primary bg-primary text-primary-foreground' : cn('bg-studio-800 hover:bg-studio-700', isControl ? 'border-primary' : 'border-transparent'),
-                  p.isConnected === false && !isAnswering && 'opacity-60',
+                  isAnswering ? 'border-primary bg-primary text-primary-foreground' : isOut ? 'border-transparent bg-studio-900 hover:bg-studio-800' : cn('bg-studio-800 hover:bg-studio-700', isControl ? 'border-primary' : 'border-transparent'),
+                  p.isConnected === false && !isAnswering && !isOut && 'opacity-60',
                 )}
               >
-                <span className={cn('flex w-full items-center gap-1 text-[0.9375rem]', nameCls, isAnswering ? 'text-gold-ink' : 'text-studio-200')}>
+                <span className={cn('flex w-full items-center gap-1 text-[0.9375rem]', nameCls, isAnswering ? 'text-gold-ink' : isOut ? 'text-muted-foreground' : 'text-studio-200')}>
                   {isControl && <FlagIcon className="size-3.5 shrink-0" aria-hidden />}
                   <span className="truncate">{p.name}</span>
                 </span>
-                <span className={cn('mt-1 font-display text-xl leading-none', isAnswering ? 'text-gold-ink' : p.score < 0 ? 'text-incorrect-bright' : 'text-white')}>{usd(p.score)}</span>
+                <span className="mt-1 flex w-full items-baseline justify-between gap-1">
+                  <span className={cn('font-display text-xl leading-none', isAnswering ? 'text-gold-ink' : p.score < 0 ? 'text-incorrect-bright' : isOut ? 'text-muted-foreground' : 'text-white')}>{usd(p.score)}</span>
+                  {isOut && <OutTag />}
+                </span>
               </button>
             </li>
           );
@@ -146,7 +155,7 @@ export function HostScores({ onOpen }: { onOpen: () => void }) {
 /** Scores on a large screen: every player at once in a scrolling two-column list beside the board. */
 export function ScoresPanel({ onManage }: { onManage: () => void }) {
   const { gameState: g } = useGame();
-  const { answeringId, controlId } = useSpotlight();
+  const { answeringId, controlId, out } = useSpotlight();
   const n = g.players.length;
   return (
     <section aria-label="Scores" className="flex max-h-[42%] min-h-0 shrink-0 flex-col border-b bg-studio-950">
@@ -163,20 +172,24 @@ export function ScoresPanel({ onManage }: { onManage: () => void }) {
           {g.players.map((p) => {
             const isAnswering = p.id === answeringId;
             const isControl = p.id === controlId;
+            const isOut = out.includes(p.id);
             return (
               <li
                 key={p.id}
                 className={cn(
                   'flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-md border-2 px-2.5 py-1',
-                  isAnswering ? 'border-primary bg-primary text-primary-foreground' : cn('bg-studio-800', isControl ? 'border-primary' : 'border-transparent'),
-                  p.isConnected === false && !isAnswering && 'opacity-60',
+                  isAnswering ? 'border-primary bg-primary text-primary-foreground' : isOut ? 'border-transparent bg-studio-900' : cn('bg-studio-800', isControl ? 'border-primary' : 'border-transparent'),
+                  p.isConnected === false && !isAnswering && !isOut && 'opacity-60',
                 )}
               >
-                <span className={cn('flex min-w-0 items-center gap-1 text-[0.9375rem]', nameCls, isAnswering ? 'text-gold-ink' : 'text-studio-200')} title={p.name}>
+                <span className={cn('flex min-w-0 items-center gap-1 text-[0.9375rem]', nameCls, isAnswering ? 'text-gold-ink' : isOut ? 'text-muted-foreground' : 'text-studio-200')} title={p.name}>
                   {isControl && <FlagIcon className="size-3.5 shrink-0" aria-label="In control" />}
                   <span className="line-clamp-2 leading-tight [overflow-wrap:anywhere]">{p.name}</span>
                 </span>
-                <span className={cn('shrink-0 font-display text-lg leading-none', isAnswering ? 'text-gold-ink' : p.score < 0 ? 'text-incorrect-bright' : 'text-white')}>{usd(p.score)}</span>
+                <span className="flex shrink-0 items-baseline gap-1.5">
+                  {isOut && <OutTag />}
+                  <span className={cn('font-display text-lg leading-none', isAnswering ? 'text-gold-ink' : p.score < 0 ? 'text-incorrect-bright' : isOut ? 'text-muted-foreground' : 'text-white')}>{usd(p.score)}</span>
+                </span>
               </li>
             );
           })}

@@ -68,7 +68,7 @@ export interface GameState {
   showScoresOnBoard?: boolean; // Host setting: scores on the audience board (default off)
   showControl?: boolean; // Host setting: show who has control of the board (default on)
   controlPlayerId?: string | null; // Last player to answer correctly
-  missedPlayerIds?: string[]; // Players who missed the current clue (display only)
+  missedPlayerIds?: string[]; // Players who missed the current clue; they cannot buzz again until the next clue
   armTimestamp?: number | null; // Server time when buzzers were last armed
 }
 

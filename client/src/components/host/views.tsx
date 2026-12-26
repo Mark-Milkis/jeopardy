@@ -105,7 +105,9 @@ export function ClueView() {
   const { clue, category } = found;
   const missedIds = g.missedPlayerIds ?? [];
   const missed = missedIds.map((id) => playerById(g, id)?.name).filter(Boolean);
-  const others = g.players.filter((p) => p.id !== g.activePlayerId).length;
+  // One attempt per clue: after a miss, only players who have not tried can buzz
+  const left = g.players.filter((p) => p.id !== g.activePlayerId && !missedIds.includes(p.id)).length;
+  const allTried = g.players.length > 0 && g.players.every((p) => missedIds.includes(p.id));
   const delay = buzzDelaySeconds(g);
 
   return (
@@ -120,13 +122,19 @@ export function ClueView() {
         )}
         {!active && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {g.buzzersOpen ? <Badge variant="ok">Buzzers open</Badge> : <Badge variant="wait">Buzzers closed</Badge>}
+            {allTried ? <Badge variant="bad">Everyone tried</Badge> : g.buzzersOpen ? <Badge variant="ok">Buzzers open</Badge> : <Badge variant="wait">Buzzers closed</Badge>}
             <span className="text-[0.9375rem] text-muted-foreground">
-              {g.buzzersOpen ? 'Waiting for a buzz.' : g.players.length === 0 ? 'No players yet. Add players from the scores.' : 'Read the clue aloud, then open the buzzers.'}
+              {allTried
+                ? 'Every player has had their one try. Read the response and finish the clue.'
+                : g.buzzersOpen
+                  ? 'Waiting for a buzz.'
+                  : g.players.length === 0
+                    ? 'No players yet. Add players from the scores.'
+                    : 'Read the clue aloud, then open the buzzers.'}
             </span>
           </p>
         )}
-        {missed.length > 0 && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Missed: {missed.join(', ')}</p>}
+        {missed.length > 0 && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Out this clue: {missed.join(', ')}</p>}
         <ClueCard category={category.title} value={usd(clue.value)} text={clue.question} answer={clue.answer} media={clue.media} />
       </Body>
       {active ? (
@@ -134,7 +142,11 @@ export function ClueView() {
           note={
             <>
               Correct adds {usd(clue.value)} and gives {active.name} control. Incorrect subtracts {usd(clue.value)}
-              {others > 0 ? ` and re-opens the buzzers for ${others === 1 ? 'the other player' : `the other ${others}`}.` : '. No one else can buzz.'}
+              {left > 0
+                ? ` and re-opens the buzzers for the ${left === 1 ? 'one player' : `${left} players`} who ${left === 1 ? 'has' : 'have'} not tried.`
+                : g.players.length > 1
+                  ? '. Everyone else has already tried.'
+                  : '. No one else can buzz.'}
             </>
           }
         >
@@ -151,8 +163,8 @@ export function ClueView() {
           </Button>
         </ActionBar>
       ) : g.buzzersOpen ? (
-        <ActionBar note="Buzzers stay open until someone buzzes.">
-          <Button size="xl" variant="outline-destructive" className="w-full" onClick={skipClue}>
+        <ActionBar note={allTried ? undefined : 'Buzzers stay open until someone buzzes.'}>
+          <Button size="xl" variant={allTried ? 'default' : 'outline-destructive'} className="w-full" onClick={skipClue}>
             {missedIds.length ? 'Finish clue' : 'Skip clue'}
           </Button>
         </ActionBar>

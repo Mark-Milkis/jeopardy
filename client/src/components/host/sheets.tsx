@@ -13,14 +13,14 @@ import { cn } from '@/lib/utils';
 import { useGame } from '@/services/gameService';
 import { GamePhase } from '@/types';
 import type { Player } from '@/types';
-import { rankOf, sortedByScore, usd } from '@/utils/game';
+import { outIds, rankOf, sortedByScore, usd } from '@/utils/game';
 import { Notice, PlayerName } from './parts';
 
 type SheetProps = { open: boolean; onOpenChange: (open: boolean) => void; container: HTMLElement | null };
 
 const NAME_MAX = 40;
 
-function PlayerRow({ p, rank, isControl }: { p: Player; rank?: number; isControl: boolean }) {
+function PlayerRow({ p, rank, isControl, isOut }: { p: Player; rank?: number; isControl: boolean; isOut?: boolean }) {
   const { updateScore, renamePlayer, removePlayer } = useGame();
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(p.name);
@@ -42,13 +42,14 @@ function PlayerRow({ p, rank, isControl }: { p: Player; rank?: number; isControl
         )}
         <span className="min-w-0 flex-1">
           <PlayerName>{p.name}</PlayerName>
-          {(isControl || p.isConnected === false) && (
+          {(isControl || isOut || p.isConnected === false) && (
             <span className="mt-1 flex flex-wrap gap-1">
               {isControl && (
                 <Badge variant="default">
                   <FlagIcon aria-hidden /> Control
                 </Badge>
               )}
+              {isOut && <Badge variant="bad">Out this clue</Badge>}
               {p.isConnected === false && <Badge variant="warn">Offline</Badge>}
             </span>
           )}
@@ -114,6 +115,7 @@ export function ScoresSheet({ open, onOpenChange, container }: SheetProps) {
   const n = g.players.length;
   const q = query.trim().toLowerCase();
   const list = (order === 'score' ? sortedByScore(g.players) : g.players).filter((p) => p.name.toLowerCase().includes(q));
+  const out = outIds(g);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange} container={container} title="Players and scores" description={`${n} ${n === 1 ? 'player' : 'players'}. Correct a score by $100, rename a player or remove one.`}>
@@ -139,7 +141,7 @@ export function ScoresSheet({ open, onOpenChange, container }: SheetProps) {
           {n === 0 && <li className="px-3 py-4 text-[0.9375rem] text-muted-foreground">No players yet. Players join from /#/play, or add one below.</li>}
           {n > 0 && list.length === 0 && <li className="px-3 py-4 text-[0.9375rem] text-muted-foreground">No player matches “{query}”.</li>}
           {list.map((p) => (
-            <PlayerRow key={p.id} p={p} rank={order === 'score' ? rankOf(g.players, p.id) : undefined} isControl={p.id === g.controlPlayerId} />
+            <PlayerRow key={p.id} p={p} rank={order === 'score' ? rankOf(g.players, p.id) : undefined} isControl={p.id === g.controlPlayerId} isOut={out.includes(p.id)} />
           ))}
         </ul>
         <form

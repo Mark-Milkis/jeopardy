@@ -470,16 +470,16 @@ const PlayerView: React.FC = () => {
     view = <BuzzPad state="offline" hint="Your device lost its connection. It will rejoin on its own." />;
   } else if (player.buzzerStatus === BuzzerStatus.WINNER) {
     view = <BuzzPad state="winner" hint="Answer out loud. The host will judge." />;
+  } else if (missed) {
+    // One attempt per clue: out until the host moves to the next clue, whatever the buzzers do
+    const othersLeft = g.players.some((p) => !(g.missedPlayerIds ?? []).includes(p.id));
+    view = <BuzzPad state="out" hint={othersLeft ? 'You already answered this clue. Others can still try.' : 'Everyone has tried this clue. The host will read the response.'} />;
   } else if (isLockedOut) {
     view = <BuzzPad state="locked" hint={`You buzzed before the buzzers opened. Back in ${((lockedUntil - Date.now()) / 1000).toFixed(1)} s.`} />;
   } else if (isPendingBuzz) {
     view = <BuzzPad state="sent" hint="Waiting for the server to confirm." />;
   } else if (player.buzzerStatus === BuzzerStatus.LOSER) {
-    view = missed ? (
-      <BuzzPad state="out" hint="You already answered this clue. Others can still try." />
-    ) : (
-      <BuzzPad state="slow" hint={`${answering?.name ?? 'Someone'} buzzed first. You can try again if they miss.`} />
-    );
+    view = <BuzzPad state="slow" hint={`${answering?.name ?? 'Someone'} buzzed first. You can try again if they miss.`} />;
   } else if (player.buzzerStatus === BuzzerStatus.ARMED) {
     view = <BuzzPad state="armed" onPress={handleBuzz} hint="Buzzers are open. Tap anywhere on the pad." />;
   } else if (player.buzzerStatus === BuzzerStatus.LOCKED) {

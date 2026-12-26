@@ -380,7 +380,7 @@ Status: built. The app now runs on this system end to end. This section records 
 **State and server changes the UI needed** (all in `server/sockets/gameSocket.js` and `client/src/services/gameService.tsx`)
 1. `showScoresOnBoard` (default false) and `showControl` (default true) in the game state, changed from the host menu through the existing settings update.
 2. `maxPlayers` removed. Any number of players can join, from the join screen or the host.
-3. `controlPlayerId` (last correct answer; a Daily Double player keeps control), `missedPlayerIds` (who already answered the open clue, display only; every other player is still re-armed after a wrong answer, as before) and `finalAnswerCorrect` (so the Final verdict and its amount survive a refresh).
+3. `controlPlayerId` (last correct answer; a Daily Double player keeps control), `missedPlayerIds` (who already answered the open clue) and `finalAnswerCorrect` (so the Final verdict and its amount survive a refresh). Each player gets one attempt per clue: once in `missedPlayerIds` the server ignores their buzzes and keeps them out when the buzzers re-open, until the next clue. The host's scores mark them "Out", the player's pad says so, and the TV strip dims them.
 4. `host:returnToBoard`: closes an open clue without marking it played. Used by "Back to board" on the host.
 5. `host:resetGame` takes `keepPlayers`. "Reset game" in the menu keeps the players with zero scores and keeps the three board settings; loading a game still clears the lobby, as before.
 6. `alert()` calls in the client service became an in-page notice.

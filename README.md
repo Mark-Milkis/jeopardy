@@ -25,13 +25,15 @@ Open [http://localhost:5173/](http://localhost:5173/) or the URL Vite prints. Th
 
 **Docker:** Run `docker compose up -d` or `docker build -t jeopardy .` followed by `docker run -p 3000:3000 jeopardy`. Open [http://localhost:3000/](http://localhost:3000/). See the [Docker guide](DOCKER.md) for configuration and storage.
 
-**Tests:** Run `npm test` at the root after `npm ci`, with Git installed. The Node test runner starts temporary local servers for real Socket.IO gameplay and room checks. Media tests use a local archive fixture and version tests use a disposable Git repository. Neither the frontend nor a running game server is required.
+**Tests:** Run `npm test` at the root after `npm ci`, with Git installed. The Node test runner starts temporary local servers for real Socket.IO gameplay and room checks. Media tests use a local archive fixture, version tests use a disposable Git repository, and wake lock tests mock the browser API. Neither the frontend nor a running game server is required.
 
 ## Host or join a room
 
 Choose **Host a game**. Every new room gets its own four-digit code, including any leading zeros. To run two games side by side, open home in two tabs and host a game in each. Open each host's **Audience board**, or enter the code on home and choose **Show the board**.
 
 **Cast the board, not the host screen.** Before loading clues, the board shows the code, QR link and live roster. Players scan the QR or enter the code on home, then choose a name. The screenshot shows an example address.
+
+On HTTPS or localhost, the player and host screens request a screen wake lock while visible. The audience board does not. The browser or device can still deny the request, for example in battery saver mode.
 
 ![Board lobby with a QR code and three connected players](screens/lobby.png)
 

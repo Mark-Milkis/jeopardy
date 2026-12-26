@@ -8,7 +8,7 @@ The app has been modernized with a new React frontend and real-time Socket.IO ba
 
 - **Modern Stack**: React 19 + TypeScript + Vite
 - **Real-time Sync**: Socket.IO for instant game state updates across all views
-- **Multiple Views**: Host, Player, Board, and Developer interfaces
+- **Multiple Views**: Host, Player and Board, plus an optional multiplayer test lab
 - **Better UX**: Improved buzzer logic, Daily Double handling, and Final Jeopardy flow
 - **Automated Versioning**: Semantic versioning for releases, git SHA for dev builds
 
@@ -48,7 +48,11 @@ After installing both sets of dependencies, run `node --test server/sockets/game
 
 ### Rehearse a multiplayer game
 
-Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite server (use the port Vite prints). The lab is **development only**. It opens a separate game room with a host, an audience board and three independently connected player screens. Unlike ordinary player tabs, they don't share a player ID. Refreshing the lab restores the seats in that tab; restarting the backend clears the game.
+Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite dev server (use the port Vite prints). It opens a separate game room with a host, an audience board and three independently connected player screens. Unlike ordinary player tabs, they don't share a player ID. Refreshing the lab restores the seats in that tab; restarting the backend clears the game.
+
+**Enablement:** `npm run dev` includes the lab automatically. A normal production build excludes the lab routes, link and JavaScript chunk. For a private test or staging deployment, set `VITE_ENABLE_LAB=true` **when building the frontend** (for example, `VITE_ENABLE_LAB=true npm run build` in a POSIX shell, or `$env:VITE_ENABLE_LAB='true'; npm run build; Remove-Item Env:VITE_ENABLE_LAB` in PowerShell). Deploy that build only to the test environment. Changing the running server's environment does not change a built client. The lab uses ordinary host and player sockets; there is no server switch. Anyone with access to the test build can open the lab.
+
+**Host and one phone:** Remove the default seats with their **X** buttons. Leave the name blank and choose **Add empty seat** to practice signing in or rejoining from the player screen without simulated delay. At widths of 1408px or more, **Wide host** puts the desktop board beside the player screens. On smaller displays, the arrow beside **Host** opens that room's host in another tab.
 
 1. In **Host**, start a sample round or load a game. Loading keeps the players and resets their scores to $0. Add named players with **Add player** or remove a seat with its **X**. Use the player screens to buzz, wager and answer, just as on separate phones.
 2. For a six-player race, choose **Add 3 bots**, then **All bots**. Pick a regular clue and select **Open buzzers**. The host judges the winner; a miss lets the other bots try. Use **All manual** or each seat's **Bot** switch to take over.

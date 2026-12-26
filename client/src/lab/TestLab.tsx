@@ -5,6 +5,9 @@ import { ArrowLeftIcon, BotIcon, ClipboardListIcon, ExternalLinkIcon, PlusIcon, 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { useMediaQuery } from '@/hooks/useMedia';
+import { cn } from '@/lib/utils';
 import { useGame } from '@/services/gameService';
 import { GamePhase } from '@/types';
 import { buzzDelaySeconds, finalClue, playerById } from '@/utils/game';
@@ -31,6 +34,9 @@ export default function TestLab() {
     sessionStorage.setItem(key, JSON.stringify(seats));
   }, [key, seats]);
   const [name, setName] = React.useState('');
+  const [wide, setWide] = React.useState(false);
+  const canFitDesktop = useMediaQuery('(min-width: 1408px)');
+  const wideHost = canFitDesktop && wide;
   const host = React.useRef<HTMLElement>(null);
   const players = React.useRef<HTMLElement>(null);
   const connected = game.players.filter(p => p.isConnected).length;
@@ -38,7 +44,7 @@ export default function TestLab() {
   const seconds = buzzDelaySeconds(game);
   const allBots = seats.length > 0 && seats.every(s => s.bot);
   const names = new Set([...seats, ...game.players].map(p => p.name.toLowerCase()));
-  const duplicate = names.has(name.trim().toLowerCase());
+  const duplicate = !!name.trim() && names.has(name.trim().toLowerCase());
   const screen = (role: string) => `#/${role}/${roomId}`;
 
   function addBots() {
@@ -66,14 +72,25 @@ export default function TestLab() {
         <PhoneLink />
       </header>
 
-      <main className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-3 pb-4 sm:px-5 lg:grid-cols-[clamp(22rem,28vw,26rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+      <main className={cn('grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-3 pb-4 sm:px-5 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden',
+        wideHost ? 'grid-cols-[minmax(0,1fr)_20rem]' : 'lg:grid-cols-[clamp(22rem,28vw,26rem)_minmax(0,1fr)]')}>
         <section ref={host} className="flex h-[min(75dvh,46rem)] min-h-[32rem] min-w-0 flex-col lg:h-full lg:min-h-0">
-          <h2 className="type-label flex h-12 shrink-0 items-center gap-2"><ClipboardListIcon className="size-5" /> Host</h2>
+          <div className="flex h-12 shrink-0 items-center gap-2">
+            <h2 className="type-label flex items-center gap-2"><ClipboardListIcon className="size-5" /> Host</h2>
+            <Button asChild size="icon" variant="ghost">
+              <a href={screen('host')} target="_blank" rel="noreferrer" aria-label="Open host in a new tab"><ExternalLinkIcon /></a>
+            </Button>
+            {canFitDesktop && (
+              <Label className="ml-auto min-h-11 cursor-pointer">
+                Wide host <Switch checked={wide} onCheckedChange={setWide} />
+              </Label>
+            )}
+          </div>
           <iframe title="Host" src={screen('host')} className="min-h-0 w-full flex-1 rounded-lg border shadow-sheet" />
         </section>
 
-        <div className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-2 lg:pb-2">
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]">
+        <div className={cn('min-w-0 lg:overflow-y-auto lg:pr-2 lg:pb-2', wideHost ? 'grid content-start gap-4' : 'space-y-4')}>
+          <div className={cn('grid gap-4', !wideHost && 'sm:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]')}>
             <section className="min-w-0">
               <h2 className="type-label flex h-12 items-center gap-2">
                 <TvIcon className="size-5" /> Audience board
@@ -84,18 +101,18 @@ export default function TestLab() {
               <iframe title="Audience board" src={screen('board')} className="aspect-video w-full rounded-md bg-grout shadow-sheet" />
             </section>
 
-            <section ref={players} className="flex min-w-0 flex-col scroll-mt-3 sm:pt-12">
+            <section ref={players} className={cn('flex min-w-0 flex-col scroll-mt-3', !wideHost && 'sm:pt-12')}>
               <form className="space-y-2" onSubmit={e => {
                 e.preventDefault();
-                if (!name.trim() || duplicate) return;
+                if (duplicate) return;
                 const seat = createSeat(name.trim(), seats.length);
-                setSeats(previous => [...previous, seat]);
+                setSeats(previous => seat.name ? [...previous, seat] : [{ ...seat, delay: 0 }, ...previous]);
                 setName('');
               }}>
-                <Label htmlFor="new-name">Player name</Label>
+                <Label htmlFor="new-name">Player name (optional)</Label>
                 <div className="flex gap-2">
                   <Input id="new-name" placeholder="e.g. Riley" value={name} maxLength={40} autoComplete="off" onChange={e => setName(e.target.value)} aria-invalid={duplicate} />
-                  <Button type="submit" disabled={!name.trim() || duplicate}><PlusIcon /> Add player</Button>
+                  <Button type="submit" className="px-3" disabled={duplicate}><PlusIcon /> {name.trim() ? 'Add player' : 'Add empty seat'}</Button>
                 </div>
                 {duplicate && <p role="alert" className="text-bad">That name is taken. Try another.</p>}
               </form>
@@ -119,7 +136,7 @@ export default function TestLab() {
             </section>
           </div>
 
-          <section aria-labelledby="players-title">
+          <section aria-labelledby="players-title" className={wideHost ? 'order-first min-w-0 pt-3' : undefined}>
             <h2 id="players-title" className="type-label mb-3 border-t pt-4">Player screens · {seats.length}</h2>
             {seats.length === 0 && <p className="text-muted-foreground">Add a player or three bots to start a race.</p>}
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">

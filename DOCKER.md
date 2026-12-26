@@ -154,8 +154,9 @@ Routes (hash-based):
 - Board View: http://localhost:3000/#/board
 - Player View: http://localhost:3000/#/play
 - Host View: http://localhost:3000/#/host
-- Developer View: http://localhost:3000/#/dev
 - Game Browser: http://localhost:3000/#/seasons
+
+The [multiplayer lab](README.md#rehearse-a-multiplayer-game) is excluded by default. For a private test image with `/#/lab`, build with `docker build --build-arg VITE_ENABLE_LAB=true -t jeopardy:lab .`. This is a frontend build argument, not a `docker run` setting.
 
 ## Image Tags Strategy
 

@@ -390,7 +390,7 @@ Status: built. The app now runs on this system end to end. This section records 
 10. Season lists always show a Status column: "Complete" or "N clues missing" (of 61). J-Archive's season page has no completeness marker, so `GET /api/games/:id/status` checks each game page. The list asks only for rows on screen, two at a time, and skips rows scrolled away before their turn; the server fetches one game at a time about 1.2 s apart, refuses with 429 when 40 are waiting, and remembers results in `.data/game-status.json` (incomplete games are rechecked after a week). Opening a preview records the status too. Custom games are counted from their files.
 
 **Screens**
-Audience board and clues (`BoardView`, `components/jeopardy/board.tsx`), host (`HostView`, `components/host/`), player (`PlayerView`, `components/jeopardy/buzzer.tsx`), home, seasons, season detail, game preview dialog, editor and developer console are all on the system. Shared selectors are in `client/src/utils/game.ts` and the layout hooks in `client/src/hooks/useMedia.ts`.
+Audience board and clues (`BoardView`, `components/jeopardy/board.tsx`), host (`HostView`, `components/host/`), player (`PlayerView`, `components/jeopardy/buzzer.tsx`), home, seasons, season detail, game preview dialog, editor and multiplayer lab are all on the system. Shared selectors are in `client/src/utils/game.ts` and the layout hooks in `client/src/hooks/useMedia.ts`.
 
 Each screen was driven at 3 and at 12 players, scores on and off, at 390px, 768px, 1024px, 1440px and TV size, and joined by 30 players. Game logic, sockets and routes are otherwise as they were.
 

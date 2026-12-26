@@ -5,7 +5,6 @@ import { createRoom, GameProvider } from './services/gameService';
 import BoardView from './components/BoardView';
 import PlayerView from './components/PlayerView';
 import HostView from './components/HostView';
-import DeveloperView from './components/DeveloperView';
 import SeasonsView from './components/SeasonsView';
 import SeasonDetailView from './components/SeasonDetailView';
 import EditorView from './components/EditorView';
@@ -13,7 +12,9 @@ import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Label } from './components/ui/label';
 
-const TestLab = import.meta.env.DEV ? React.lazy(() => import('./lab/TestLab')) : null;
+const TestLab = import.meta.env.DEV || import.meta.env.VITE_ENABLE_LAB === 'true'
+  ? React.lazy(() => import('./lab/TestLab'))
+  : null;
 
 function Home({ board = false }: { board?: boolean }) {
   const navigate = useNavigate();
@@ -60,10 +61,7 @@ function Home({ board = false }: { board?: boolean }) {
               <Button asChild variant="ghost" className="px-3"><Link to="/seasons"><LibraryIcon /> Browse games</Link></Button>
               <Button asChild variant="ghost" className="px-3"><Link to="/editor"><PencilIcon /> Editor</Link></Button>
             </nav>
-            <nav className="mt-4 flex flex-wrap justify-center gap-x-6 text-[0.9375rem] text-muted-foreground">
-              <Link className="py-3 hover:underline" to="/dev">Dev console</Link>
-              {TestLab && <Link className="py-3 hover:underline" to="/lab">Multiplayer lab</Link>}
-            </nav>
+            {TestLab && <Link className="mt-4 self-center py-3 text-[0.9375rem] text-muted-foreground hover:underline" to="/lab">Multiplayer lab</Link>}
           </>
         )}
       </div>
@@ -71,7 +69,7 @@ function Home({ board = false }: { board?: boolean }) {
   );
 }
 
-function NewRoom({ screen }: { screen: 'lab' | 'dev' | 'host' }) {
+function NewRoom({ screen }: { screen: 'lab' | 'host' }) {
   const navigate = useNavigate();
   const request = React.useRef<Promise<string> | null>(null);
   const [error, setError] = React.useState('');
@@ -110,16 +108,11 @@ export default function App() {
         <Route path="/play" element={<Home />} />
         <Route path="/board" element={<Home board />} />
         <Route path="/host" element={<NewRoom screen="host" />} />
-        <Route path="/dev" element={<NewRoom screen="dev" />} />
         <Route element={<GameProvider><Outlet /></GameProvider>}>{library}</Route>
         <Route path="/board/:code" element={<Room role="board" />}><Route index element={<BoardView />} /></Route>
         <Route path="/play/:code" element={<Room role="player" />}><Route index element={<PlayerView />} /></Route>
         <Route path="/host/:code" element={<Room role="host" />}>
           <Route index element={<HostView />} />
-          {library}
-        </Route>
-        <Route path="/dev/:code" element={<Room role="host" />}>
-          <Route index element={<DeveloperView />} />
           {library}
         </Route>
         {TestLab && <>

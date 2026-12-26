@@ -56,7 +56,7 @@ function Screen({ seat, finalResponse, update, remove, cancel }: SeatProps & { c
   const { gameState: game, currentPlayerId, joinGame, isConnected, notice } = useGame();
   const player = playerById(game, currentPlayerId);
   const joined = React.useRef(false);
-  const name = player?.name ?? seat.name;
+  const name = player?.name || seat.name || 'Empty seat';
   const uid = React.useId();
 
   React.useEffect(() => {
@@ -64,7 +64,7 @@ function Screen({ seat, finalResponse, update, remove, cancel }: SeatProps & { c
     if (player) {
       joined.current = true;
       if (name !== seat.name) update({ name });
-    } else if (!currentPlayerId && !joined.current) {
+    } else if (seat.name && !currentPlayerId && !joined.current) {
       // Auto-join once. Loading keeps this seat; a host removal must not put it back.
       joined.current = true;
       joinGame(seat.name);

@@ -22,8 +22,7 @@ npm run dev
 | Host View | http://localhost:5173/#/host | Game control panel |
 | Player View | http://localhost:5173/#/play | Buzzer interface |
 | Board View | http://localhost:5173/#/board | Display board |
-| Dev View | http://localhost:5173/#/dev | Host and one player |
-| Multiplayer lab | http://localhost:5173/#/lab | [Rehearse with multiple players and bots](../README.md#rehearse-a-multiplayer-game) (dev only) |
+| Multiplayer lab | http://localhost:5173/#/lab | [Rehearse with players and bots](../README.md#rehearse-a-multiplayer-game) (Vite dev or build with `VITE_ENABLE_LAB=true`) |
 
 ## 📡 Socket.IO Events
 

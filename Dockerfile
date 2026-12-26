@@ -14,6 +14,7 @@ RUN npm ci
 COPY client/src/ ./
 
 # Build frontend (Vite)
+ARG VITE_ENABLE_LAB=false
 RUN npm run build
 
 # Stage 2: Setup backend and assemble final image

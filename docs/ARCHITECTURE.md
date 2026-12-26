@@ -260,7 +260,7 @@ Test:     http://localhost:3000/socket-test.html
 React:    http://localhost:5173/#/host
           http://localhost:5173/#/play
           http://localhost:5173/#/board
-          http://localhost:5173/#/dev
+          http://localhost:5173/#/lab (Vite dev or opt-in test build)
 
 
 ═══════════════════════════════════════════════════════════════════

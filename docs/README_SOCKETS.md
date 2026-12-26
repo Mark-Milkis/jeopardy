@@ -252,8 +252,7 @@ Current implementation uses in-memory state. For production:
 
 - Use browser dev tools Network tab to inspect Socket.IO frames
 - Add `socket.on('*', (event, data) => console.log(event, data))` for debugging
-- Use the [multiplayer lab](../README.md#rehearse-a-multiplayer-game) (`/#/lab`, development only) for separate player sockets and identities. Regular tabs share the saved player ID.
-- Use the Developer View (`/#/dev`) for the host and one player in the normal room.
+- Use the [multiplayer lab](../README.md#rehearse-a-multiplayer-game) (`/#/lab`, Vite dev or an opt-in test build) for independent player sockets and identities. Leave the name blank to test manual sign-in with a single seat.
 
 ## Future Enhancements
 

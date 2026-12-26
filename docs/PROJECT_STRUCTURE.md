@@ -32,8 +32,9 @@ jeopardy/
 │       ├── components/             # React components
 │       │   ├── BoardView.tsx       # Game board display
 │       │   ├── PlayerView.tsx      # Player interface
-│       │   ├── HostView.tsx        # Host controls
-│       │   └── DeveloperView.tsx   # Dev/test interface
+│       │   └── HostView.tsx        # Host controls
+│       ├── lab/
+│       │   └── TestLab.tsx         # Optional multiplayer test interface
 │       └── services/
 │           └── gameService.tsx     # Socket.IO + state management
 │
@@ -106,7 +107,9 @@ jeopardy/
 - **BoardView.tsx** - Game board display (TV/projector)
 - **PlayerView.tsx** - Player buzzer interface
 - **HostView.tsx** - Host control panel
-- **DeveloperView.tsx** - All-in-one test view
+
+### `/lab/` - Development and test builds
+- **TestLab.tsx** - [Multiplayer lab](../README.md#rehearse-a-multiplayer-game) for the host, board and player screens
 
 ### `/services/` - Business Logic
 - **gameService.tsx** - React Context for game state

@@ -28,8 +28,7 @@ Modern React + TypeScript frontend for Jeopardy Pro with real-time Socket.IO int
 - **`/#/board/CODE`** - Audience lobby with QR code, then the TV board
 - **`/#/play/CODE`** - Player sign-in and buzzer
 - **`/#/host/CODE`** - Host controls on an authorized device, with room-specific library and editor routes
-- **`/#/dev`** - Creates a coded room with a host and one independent player
-- **`/#/lab`** - Creates a [multiplayer lab](../../README.md#rehearse-a-multiplayer-game) room with isolated player sessions, bots, host and audience board (Vite development only)
+- **`/#/lab`** - Creates a [multiplayer lab](../../README.md#rehearse-a-multiplayer-game) room with isolated player sessions, bots, host and audience board (Vite dev server or builds with `VITE_ENABLE_LAB=true`)
 
 ## Socket.IO Integration
 

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode, PropsWithChildren } from 'react';
 import { GameState, GamePhase, Category, GameRound } from '../types';
 import { io, Socket } from 'socket.io-client';
-import { Link, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/useMedia';
 import { convertLegacyGame } from '../utils/legacyGameConverter';
@@ -96,8 +96,7 @@ const generateCategories = (round: GameRound): Category[] => {
 export const hostStorageKey = (code: string) => `jeopardy:${code}:host`;
 export function useLibraryRoot() {
   const { code } = useParams();
-  const console = useMatch('/dev/:code/*');
-  return code ? `/${console ? 'dev' : 'host'}/${code}` : '';
+  return code ? `/host/${code}` : '';
 }
 
 function connect() {

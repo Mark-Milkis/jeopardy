@@ -210,13 +210,13 @@ function MediaItem({ url }: { url: string }) {
 export function ClueScreen({
   category,
   label,
-  text,
+  text = '',
   media,
   answering,
 }: {
   category: string;
   label: string;
-  text: string;
+  text?: string;
   media?: string[];
   answering?: string | null;
 }) {

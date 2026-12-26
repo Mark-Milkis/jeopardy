@@ -3,6 +3,7 @@
  * Manages real-time game state synchronization between host, players, and board views
  */
 
+const { randomInt } = require('node:crypto');
 const { v4: uuidv4 } = require('uuid');
 
 const createRooms = require('./rooms');
@@ -13,6 +14,13 @@ const cloneCategories = (categories) => JSON.parse(JSON.stringify(categories || 
 const BUZZ_ARBITRATION_WINDOW_MS = 50;  // Collect buzzes for this long before picking a winner
 const EARLY_BUZZ_TOLERANCE_MS = 50;     // Grace period to avoid false penalties from clock drift
 const BUZZ_TIMESTAMP_MAX_SKEW_MS = 500; // Anti-cheat: reject client timestamps this far off server time
+
+// Phones-only rooms: how long every phone shows a clue's correct response once the clue closes
+const REVEAL_MS = 6000;
+
+// Host settings that are plain on/off switches. A room can be created with the first two; the host changes any of them later.
+const CREATE_SETTINGS = ['phonesOnly', 'playerPicks'];
+const SWITCH_SETTINGS = ['locked', 'showScoresOnBoard', 'showControl', ...CREATE_SETTINGS];
 
 // Daily Double wager limits: $5 up to the player's score, or the round's top clue value if that is more
 const DAILY_DOUBLE_MIN_WAGER = 5;
@@ -39,9 +47,9 @@ const BuzzerStatus = {
   LOSER: 'LOSER'
 };
 
-// Default game state factory
-function createDefaultGameState(gameId) {
-  return {
+// Default game state factory. `settings` are the host's choices when creating the room (see CREATE_SETTINGS).
+function createDefaultGameState(gameId, settings) {
+  const game = {
     gameId,
     locked: false,
     hostAwayUntil: null,
@@ -59,12 +67,66 @@ function createDefaultGameState(gameId) {
     dailyDoubleSubmittedWager: null, // Wager the player locked on their own device, waiting for the host to show the clue
     showScoresOnBoard: false, // Host setting: show the score strip on the audience board
     showControl: true,        // Host setting: show who has control of the board
+    phonesOnly: false,        // Host setting: no shared board. Phones show the board, the clue and the results
+    playerPicks: false,       // Host setting (phones-only rooms): the player in control picks the next clue on their phone
     controlPlayerId: null,    // Last player to answer correctly (picks the next clue)
     missedPlayerIds: [],      // Players who answered the current clue incorrectly; one attempt per clue, so they stay out until the next clue
+    lastReveal: null,         // Phones-only rooms: { clueId, answer, until, playerId, correct, amount } for a few seconds after a clue closes
     armTimestamp: null,   // Server time when buzzers were last armed
     pendingWinner: null,  // { playerId, effectiveBuzzTime } during arbitration window
     loadedGame: null,     // { id, title, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } as category counts } for a library game
   };
+  applySettings(game, settings, CREATE_SETTINGS);
+  return game;
+}
+
+function applySettings(game, settings, keys) {
+  for (const key of keys) {
+    if (typeof settings?.[key] === 'boolean') game[key] = settings[key];
+  }
+}
+
+function findClue(game, clueId) {
+  for (const category of game.categories) {
+    const clue = category.clues.find(c => c.id === clueId);
+    if (clue) return { clue, category };
+  }
+  return null;
+}
+
+// Puts a clue on screen. A Daily Double goes to its wager step first. Shared by the host's open and the pick from a player's phone.
+function openClue(game, clueId) {
+  const isDailyDouble = !!findClue(game, clueId)?.clue.isDailyDouble;
+
+  game.phase = isDailyDouble ? GamePhase.DAILY_DOUBLE : GamePhase.CLUE;
+  game.activeClueId = clueId;
+  game.buzzersOpen = false;
+  game.activePlayerId = null;
+  game.dailyDoublePlayerId = null;
+  game.dailyDoubleWager = null;
+  game.dailyDoubleSubmittedWager = null;
+  game.missedPlayerIds = [];
+  game.armTimestamp = null;
+  game.pendingWinner = null;
+  game.lastReveal = null;
+
+  game.players.forEach(p => {
+    p.buzzerStatus = BuzzerStatus.LOCKED;
+    p.lockedOutUntil = 0;
+  });
+
+  console.log(`Clue ${clueId} opened (Daily Double: ${isDailyDouble})`);
+}
+
+// Who picks the first clue of a round, as on the show: a random player in Jeopardy!, the lowest score in Double Jeopardy!
+// (a tie goes to the player listed first, the leftmost podium). Final Jeopardy! has no pick. Nobody, when there are no players.
+// Connection state does not matter, as for every other change of control: the host can open any clue meanwhile.
+function firstPicker(game, round, random) {
+  const { players } = game;
+  if (!players.length) return null;
+  if (round === 'JEOPARDY') return players[random(players.length)].id;
+  if (round === 'DOUBLE_JEOPARDY') return players.reduce((lowest, p) => (p.score < lowest.score ? p : lowest)).id;
+  return null;
 }
 
 // A new game in the same room: board and buzzer settings belong to the host, so they carry over.
@@ -74,6 +136,8 @@ function freshGameFrom(previous, gameId, keepPlayers) {
   newGame.locked = previous.locked;
   newGame.showScoresOnBoard = previous.showScoresOnBoard;
   newGame.showControl = previous.showControl;
+  newGame.phonesOnly = previous.phonesOnly;
+  newGame.playerPicks = previous.playerPicks;
   newGame.earlyBuzzPenaltyDuration = previous.earlyBuzzPenaltyDuration;
   if (keepPlayers) {
     newGame.players = previous.players.map(p => ({
@@ -112,7 +176,37 @@ function finalizeWinner(game, broadcast) {
 }
 
 module.exports = function(io, options) {
-  const { bind, getGame, broadcast } = createRooms(io, createDefaultGameState, options);
+  const { revealMs = REVEAL_MS, random = randomInt, ...roomOptions } = options || {};
+  const { bind, getGame, broadcast } = createRooms(io, createDefaultGameState, roomOptions);
+
+  // Marks the open clue played. In a phones-only room every phone then shows its correct response for a few seconds.
+  // `player` is who answered it: the player judged correct, or the Daily Double player either way. Nobody, when it was skipped.
+  function finishClue(game, { player = null, correct = null, amount = 0 } = {}) {
+    const found = findClue(game, game.activeClueId);
+    if (!found) return;
+    const { clue } = found;
+    clue.isCompleted = true;
+    game.lastReveal = null;
+    if (!game.phonesOnly || typeof clue.answer !== 'string' || !clue.answer.trim()) return;
+
+    const reveal = {
+      clueId: clue.id,
+      answer: clue.answer,
+      until: Date.now() + revealMs,
+      playerId: player?.id ?? null,
+      correct: player ? correct : null,
+      amount: player ? amount : 0
+    };
+    if (clue.isDailyDouble) reveal.dailyDouble = true;
+    game.lastReveal = reveal;
+    // The server ends it, so every phone drops the card together whatever its own clock says.
+    setTimeout(() => {
+      if (getGame(game.gameId) !== game || game.lastReveal !== reveal) return;
+      game.lastReveal = null;
+      broadcast(game.gameId);
+    }, revealMs).unref();
+  }
+
   io.on('connection', (socket) => {
     const { on, claim } = bind(socket);
 
@@ -267,49 +361,41 @@ module.exports = function(io, options) {
         broadcast(gameId);
       }
     });
+
+    /**
+     * Pick the next clue from a player's phone.
+     *   emit('player:pickClue', { gameId, clueId }, ack?)
+     * Accepted only in a phones-only room with "Let the player in control pick" on, while the board is showing, from the
+     * connected device of the player in control, for a clue still on the board. Then it is exactly host:openClue.
+     * ack({ ok: true }) or ack({ ok: false, reason }); a refusal is also emitted to the sender as 'game:denied'.
+     */
+    on('player:pickClue', ({ gameId, playerId, clueId }, reply) => {
+      const game = getGame(gameId);
+      const refuse = reason => {
+        reply({ ok: false, reason });
+        socket.emit('game:denied', { reason });
+      };
+      if (!game.phonesOnly || !game.playerPicks) return refuse('The host picks the clues in this game.');
+      if (game.phase !== GamePhase.BOARD || game.round === 'FINAL_JEOPARDY') return refuse('You can only pick while the board is showing.');
+      if (game.controlPlayerId !== playerId) return refuse('Only the player in control can pick a clue.');
+      const found = findClue(game, clueId);
+      if (!found || found.clue.isCompleted) return refuse('That clue is not on the board.');
+
+      openClue(game, clueId);
+      reply({ ok: true });
+      broadcast(gameId);
+    });
     
     // Host actions
     on('host:openClue', ({ gameId, clueId }) => {
-      const game = getGame(gameId);
-      
-      // Find clue to check if Daily Double
-      let isDailyDouble = false;
-      game.categories.forEach(cat => {
-        const clue = cat.clues.find(c => c.id === clueId);
-        if (clue?.isDailyDouble) isDailyDouble = true;
-      });
-      
-      game.phase = isDailyDouble ? GamePhase.DAILY_DOUBLE : GamePhase.CLUE;
-      game.activeClueId = clueId;
-      game.buzzersOpen = false;
-      game.activePlayerId = null;
-      game.dailyDoublePlayerId = null;
-      game.dailyDoubleWager = null;
-      game.dailyDoubleSubmittedWager = null;
-      game.missedPlayerIds = [];
-      game.armTimestamp = null;
-      game.pendingWinner = null;
-
-      game.players.forEach(p => {
-        p.buzzerStatus = BuzzerStatus.LOCKED;
-        p.lockedOutUntil = 0;
-      });
-      
-      console.log(`Clue ${clueId} opened (Daily Double: ${isDailyDouble})`);
+      openClue(getGame(gameId), clueId);
       broadcast(gameId);
     });
     
     on('host:closeClue', ({ gameId }) => {
       const game = getGame(gameId);
       
-      // Mark clue as completed
-      game.categories.forEach(cat => {
-        cat.clues.forEach(c => {
-          if (c.id === game.activeClueId) {
-            c.isCompleted = true;
-          }
-        });
-      });
+      finishClue(game);
       
       game.phase = GamePhase.BOARD;
       game.activeClueId = null;
@@ -403,13 +489,7 @@ module.exports = function(io, options) {
           game.missedPlayerIds = [];
 
           // Mark clue completed and return to board
-          game.categories.forEach(cat => {
-            cat.clues.forEach(c => {
-              if (c.id === game.activeClueId) {
-                c.isCompleted = true;
-              }
-            });
-          });
+          finishClue(game, { player, correct: true, amount: value });
           
           game.phase = GamePhase.BOARD;
           game.activeClueId = null;
@@ -462,13 +542,7 @@ module.exports = function(io, options) {
       const game = getGame(gameId);
       
       // Mark clue as completed
-      game.categories.forEach(cat => {
-        cat.clues.forEach(c => {
-          if (c.id === game.activeClueId) {
-            c.isCompleted = true;
-          }
-        });
-      });
+      finishClue(game);
       
       game.phase = GamePhase.BOARD;
       game.activeClueId = null;
@@ -534,13 +608,7 @@ module.exports = function(io, options) {
       }
       
       // Mark completed
-      game.categories.forEach(cat => {
-        cat.clues.forEach(c => {
-          if (c.id === game.activeClueId) {
-            c.isCompleted = true;
-          }
-        });
-      });
+      finishClue(game, { player, correct, amount: game.dailyDoubleWager });
       
       if (player) game.controlPlayerId = player.id; // The Daily Double player keeps control either way
 
@@ -575,8 +643,9 @@ module.exports = function(io, options) {
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
       game.dailyDoubleSubmittedWager = null;
-      game.controlPlayerId = null;
+      game.controlPlayerId = firstPicker(game, round, random);
       game.missedPlayerIds = [];
+      game.lastReveal = null;
       
       game.players.forEach(p => {
         p.buzzerStatus = BuzzerStatus.IDLE;
@@ -608,9 +677,8 @@ module.exports = function(io, options) {
     
     on('host:updateSettings', ({ gameId, settings }) => {
       const game = getGame(gameId);
-      for (const key of ['locked', 'showScoresOnBoard', 'showControl']) {
-        if (typeof settings?.[key] === 'boolean') game[key] = settings[key];
-      }
+      applySettings(game, settings, SWITCH_SETTINGS);
+      if (!game.phonesOnly) game.lastReveal = null;
       if (Number.isInteger(settings?.earlyBuzzPenaltyDuration) && settings.earlyBuzzPenaltyDuration >= 0) {
         game.earlyBuzzPenaltyDuration = settings.earlyBuzzPenaltyDuration;
       }
@@ -720,7 +788,8 @@ module.exports = function(io, options) {
      *   emit('host:loadGame', { gameId, game: { id, title }, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } }, ack?)
      * Each round is a Category[]. It is a new game: every player stays with their score reset to $0, and the board
      * settings are kept. The server keeps all three rounds, so host:startRound without categories (and a host refresh)
-     * uses them. Starts the first round that has categories. ack({ ok: true, players, round }) or ack({ ok: false, reason }).
+     * uses them. Starts the first round that has categories, with its first picker in control (see firstPicker).
+     * ack({ ok: true, players, round }) or ack({ ok: false, reason }).
      */
     on('host:loadGame', ({ gameId, game: meta = {}, rounds = {} } = {}, ack, room) => {
       const reply = typeof ack === 'function' ? ack : () => {};
@@ -740,6 +809,7 @@ module.exports = function(io, options) {
       };
       game.round = first;
       game.categories = cloneCategories(stored[first]);
+      game.controlPlayerId = firstPicker(game, first, random);
       room.rounds = stored;
       room.game = game;
 
@@ -754,6 +824,7 @@ module.exports = function(io, options) {
       game.activeClueId = null;
       game.buzzersOpen = false;
       game.activePlayerId = null;
+      game.lastReveal = null;
       console.log(`Round ended for game ${gameId}, showing scores`);
       broadcast(gameId);
     });
@@ -780,6 +851,7 @@ module.exports = function(io, options) {
       game.activeClueId = null;
       game.buzzersOpen = false;
       game.activePlayerId = null;
+      game.lastReveal = null;
       console.log(`Game ${gameId} ended, showing final scores`);
       broadcast(gameId);
     });

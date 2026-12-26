@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useGame, useLibraryRoot } from '../services/gameService';
 import { ErrorState, LoadingState, StatusLine } from './admin/Page';
+import { RoomModeChoice } from './RoomMode';
 
 interface GamePreviewModalProps {
   gameId: string;
@@ -32,6 +33,7 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [phonesOnly, setPhonesOnly] = useState(false);
 
   useEffect(() => {
     fetchGameData();
@@ -61,7 +63,7 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
     try {
       setIsLoading(true);
       setLoadError(null);
-      const code = await loadGameFromApi(gameId);
+      const code = await loadGameFromApi(gameId, { phonesOnly });
       navigate(root || `/host/${code}`);
       onClose();
     } catch (err) {
@@ -149,6 +151,7 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
         <DialogFooter className="justify-between">
           <div className="w-full space-y-2">
             {loadError && <StatusLine tone="error">{loadError}</StatusLine>}
+            {gameData && !root && <RoomModeChoice phonesOnly={phonesOnly} onChange={setPhonesOnly} />}
             {gameData && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Loading starts this game on the host. Players who have joined stay in, with scores reset to $0.</p>}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
               <DialogClose asChild>

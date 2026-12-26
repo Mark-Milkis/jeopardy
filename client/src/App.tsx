@@ -10,6 +10,7 @@ import SeasonsView from './components/SeasonsView';
 import SeasonDetailView from './components/SeasonDetailView';
 import EditorView from './components/EditorView';
 import { VersionBadge } from './components/VersionBadge';
+import { RoomModeChoice } from './components/RoomMode';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Label } from './components/ui/label';
@@ -23,11 +24,12 @@ function Home({ board = false }: { board?: boolean }) {
   const [code, setCode] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [phonesOnly, setPhonesOnly] = React.useState(false);
 
   async function host() {
     setBusy(true);
     try {
-      navigate(`/host/${await createRoom()}`);
+      navigate(`/host/${await createRoom(undefined, { phonesOnly })}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create a game.');
       setBusy(false);
@@ -55,7 +57,8 @@ function Home({ board = false }: { board?: boolean }) {
         </Button>
         {!board && (
           <>
-            <div className="mt-5 border-t pt-7">
+            <div className="mt-5 space-y-3 border-t pt-7">
+              <RoomModeChoice phonesOnly={phonesOnly} onChange={setPhonesOnly} />
               <Button size="lg" className="w-full" variant="secondary" loading={busy} onClick={host}>Host a game</Button>
               {error && <p className="mt-3 text-bad" role="alert">{error}</p>}
             </div>

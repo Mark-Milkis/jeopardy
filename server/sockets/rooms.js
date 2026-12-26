@@ -6,14 +6,51 @@ function setting(name, fallback) {
   return value;
 }
 
-function publicState(game) {
+// What a clue looks like to everyone but the host. Responses never leave the server. Text and media go out only while the
+// clue is on screen, and a Daily Double's only once the host has shown it. The Daily Double flag is revealed when it is opened.
+function publicClue(game, clue) {
+  const { id, categoryId, value, isCompleted } = clue;
+  const shown = { id, categoryId, value, isCompleted };
+  if (id !== game.activeClueId) return shown;
+  if (clue.isDailyDouble) shown.isDailyDouble = true;
+  const waiting = clue.isDailyDouble && (game.dailyDoubleWager === null || game.dailyDoubleWager === undefined);
+  if (!waiting) {
+    shown.question = clue.question;
+    if (clue.media) shown.media = clue.media;
+  }
+  return shown;
+}
+
+const entered = value => value !== undefined && value !== null;
+
+// A player's Final Jeopardy! wager and response stay with the host and on that player's own device until the host's reveal
+// puts that player on screen (or has judged them). Until then everyone else is told only that the player is locked in.
+function finalShown(game, player) {
+  return game.round === 'FINAL_JEOPARDY' && game.phase === 'FINAL_REVEAL' && (game.activePlayerId === player.id || !!player.isFinalAnswerJudged);
+}
+
+const holdsFinal = (game, player) => (entered(player.wager) || entered(player.finalAnswer)) && !finalShown(game, player);
+
+function publicPlayer(game, { socketId, ...player }, viewerId) {
+  const shown = { ...player };
+  if (player.id !== viewerId && !finalShown(game, player)) {
+    delete shown.wager;
+    delete shown.finalAnswer;
+  }
+  if (entered(player.wager)) shown.finalWagerLocked = true;
+  if (entered(player.finalAnswer)) shown.finalAnswerLocked = true;
+  return shown;
+}
+
+// The state everyone but the host receives. `viewerId` is the player whose own device it goes to, so they keep their own Final entries.
+function publicState(game, viewerId = null) {
   return {
     ...game,
     categories: game.categories.map(({ clues, ...category }) => ({
       ...category,
-      clues: clues.map(({ answer, ...clue }) => clue)
+      clues: clues.map(clue => publicClue(game, clue))
     })),
-    players: game.players.map(({ socketId, ...player }) => player)
+    players: game.players.map(player => publicPlayer(game, player, viewerId))
   };
 }
 
@@ -31,8 +68,12 @@ module.exports = function createRooms(io, createGame, {
   function broadcast(code) {
     const room = rooms.get(code);
     if (!room) return;
-    io.to(`hosts:${code}`).emit('gameState:update', room.game);
-    io.to(code).except(`hosts:${code}`).emit('gameState:update', publicState(room.game));
+    const { game } = room;
+    io.to(`hosts:${code}`).emit('gameState:update', game);
+    // Boards and phones share one state. Only a player holding Final entries that are not on screen yet gets their own copy.
+    const holding = game.players.filter(p => p.socketId && holdsFinal(game, p));
+    io.to(code).except([`hosts:${code}`, ...holding.map(p => p.socketId)]).emit('gameState:update', publicState(game));
+    for (const p of holding) io.to(p.socketId).emit('gameState:update', publicState(game, p.id));
   }
 
   function expire(room, now) {
@@ -88,14 +129,16 @@ module.exports = function createRooms(io, createGame, {
       }
     }
 
-    socket.on('game:create', (reply) => {
+    // emit('game:create', { settings }?, ack). The settings are optional, so a bare emit('game:create', ack) still works.
+    socket.on('game:create', (...args) => {
+      const reply = args.pop();
       if (typeof reply !== 'function') return;
       if (room) return reply({ ok: false, reason: 'Already in a game.' });
       const gameId = allocate();
       if (!gameId) return reply({ ok: false, reason: 'No rooms available. Please try again later.' });
       const hostKey = randomUUID();
       const target = {
-        game: createGame(gameId), created: Date.now(), hostKey, hosts: new Set(),
+        game: createGame(gameId, args[0]?.settings), created: Date.now(), hostKey, hosts: new Set(),
         playerKeys: new Map(), rounds: null
       };
       rooms.set(gameId, target);

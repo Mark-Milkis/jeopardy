@@ -16,17 +16,23 @@ import { ActionBar, Body, ClueCard, FinalStepper, PlayerName, secs } from './par
 
 /** Every panel below fills the column it is given: Body scrolls, ActionBar stays pinned to the bottom. */
 
+/** Where the host's choices appear for the players: the TV, or every phone in a phones-only room. */
+const shownOn = (g: GameState) => (g.phonesOnly ? 'every phone' : 'the TV');
+
 /* ---------- No game loaded ---------- */
 
 export function StartView() {
-  const { startJeopardy } = useGame();
+  const { gameState: g, startJeopardy } = useGame();
   const root = useLibraryRoot();
   return (
     <>
       <Body className="grid place-content-center">
         <div className="mx-auto max-w-md space-y-3 text-center">
           <h2 className="font-display text-3xl uppercase leading-none text-gold-bright text-shadow-hard">No game loaded</h2>
-          <p className="text-base leading-snug text-muted-foreground">Pick a game from the library to host it, or start a sample round to try the buzzers. The audience board is waiting for you.</p>
+          <p className="text-base leading-snug text-muted-foreground">
+            Pick a game from the library to host it, or start a sample round to try the buzzers.{' '}
+            {g.phonesOnly ? 'The players’ phones are waiting for you.' : 'The audience board is waiting for you.'}
+          </p>
         </div>
       </Body>
       <ActionBar>
@@ -47,14 +53,18 @@ export function PickView({ slot = 'all' }: { slot?: 'all' | 'side' }) {
   const { gameState: g, openClue, endRound } = useGame();
   const control = playerById(g, g.controlPlayerId);
   const left = cluesLeft(g);
+  const playersPick = !!g.phonesOnly && !!g.playerPicks;
   return (
     <>
       <Body className="space-y-4 py-4">
         <p className="text-[0.9375rem] leading-snug text-muted-foreground">
-          {control && g.showControl !== false ? (
+          {control && (g.showControl !== false || playersPick) ? (
             <>
-              <strong className="text-foreground">{control.name}</strong> has control. {slot === 'side' ? 'Select the clue they choose on the board.' : 'Tap the clue they choose.'}
+              <strong className="text-foreground">{control.name}</strong> has control.{' '}
+              {playersPick ? 'They tap the clue on their phone. You can open any clue too.' : slot === 'side' ? 'Select the clue they choose on the board.' : 'Tap the clue they choose.'}
             </>
+          ) : playersPick ? (
+            'Nobody is in control yet, so you open the next clue. After a correct answer, that player taps the clue on their phone.'
           ) : slot === 'side' ? (
             'Select the clue the first player chooses on the board.'
           ) : (
@@ -313,7 +323,7 @@ export function DailyDoubleView() {
             <Badge variant="dd">Daily Double</Badge>
             <h2 className="mt-2 font-display text-3xl uppercase leading-[1.05] text-gold-bright text-shadow-hard [overflow-wrap:anywhere]">{player.name}</h2>
             <p className="mt-2 text-base leading-snug text-muted-foreground">
-              Score {usd(player.score)}. Can wager $5 to <strong className="text-foreground">{usd(max)}</strong>. The clue stays hidden from the audience until you show it.
+              Score {usd(player.score)}. Can wager $5 to <strong className="text-foreground">{usd(max)}</strong>. The clue stays hidden from {g.phonesOnly ? 'every phone' : 'the audience'} until you show it.
             </p>
           </div>
           {!typing && sent !== null && (
@@ -475,7 +485,15 @@ export function RoundEndView({ onScores, slot = 'all' }: { onScores?: () => void
   const info = (
     <div>
       <h2 className="font-display text-3xl uppercase leading-none text-gold-bright text-shadow-hard">End of {roundName(g.round)}</h2>
-      <p className="mt-2 text-base leading-snug text-muted-foreground">{g.showScoresOnBoard ? 'The standings are on the TV.' : 'The TV shows a round break. Scores are hidden from the audience.'}</p>
+      <p className="mt-2 text-base leading-snug text-muted-foreground">
+        {g.phonesOnly
+          ? g.showScoresOnBoard
+            ? 'The standings are on every phone.'
+            : 'Every phone shows a round break. Players see only their own score.'
+          : g.showScoresOnBoard
+            ? 'The standings are on the TV.'
+            : 'The TV shows a round break. Scores are hidden from the audience.'}
+      </p>
     </div>
   );
   if (slot === 'main') {
@@ -560,7 +578,7 @@ function FinalWagersView({ slot }: { slot: Slot }) {
       <div>
         <h2 className="font-display text-3xl uppercase leading-none text-gold-bright text-shadow-hard">Collect wagers</h2>
         <p className="mt-2 text-base leading-snug text-muted-foreground">
-          The category is on the TV{fj ? `: ${fj.category.title}` : ''}. Players enter wagers on their own devices.
+          The category is on {shownOn(g)}{fj ? `: ${fj.category.title}` : ''}. Players enter wagers on their own devices.
         </p>
       </div>
       {slot === 'main' && fj && <ClueCard category={fj.category.title} text={fj.clue.question} answer={fj.clue.answer} media={fj.clue.media} />}
@@ -664,7 +682,7 @@ function FinalClueView({ slot }: { slot: Slot }) {
         </>
       }
       bar={
-        <ActionBar note="Everyone sees the clue on the TV. Move on when the answers are in; missing answers show as no response.">
+        <ActionBar note={`Everyone sees the clue on ${shownOn(g)}. Move on when the answers are in; missing answers show as no response.`}>
           <Button
             size="xl"
             className="w-full"
@@ -702,8 +720,8 @@ function FinalRevealView({ slot }: { slot: Slot }) {
   const upNext = order.find((p) => !p.isFinalAnswerJudged && p.id !== active?.id);
   const done = judged === order.length;
   const activeCard = active && (
-    <section className="rounded-md border-2 border-primary bg-studio-800 p-4" aria-label="On the TV now">
-      <p className="font-ui text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">On the TV now</p>
+    <section className="rounded-md border-2 border-primary bg-studio-800 p-4" aria-label={`On ${shownOn(g)} now`}>
+      <p className="font-ui text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">On {shownOn(g)} now</p>
       <p className="mt-1 font-display text-3xl uppercase leading-[1.05] text-gold-bright text-shadow-hard [overflow-wrap:anywhere]">{active.name}</p>
       <p className="mt-1 text-[0.9375rem] text-muted-foreground">
         Score {usd(preFinalScore(active))} · Wager {usd(active.wager ?? 0)}
@@ -747,7 +765,7 @@ function FinalRevealView({ slot }: { slot: Slot }) {
               type="button"
               disabled={!!p.isFinalAnswerJudged || p.id === active?.id}
               onClick={() => revealPlayerFinal(p.id)}
-              aria-label={`${p.name}${p.isFinalAnswerJudged ? ', judged' : p.id === active?.id ? ', on the TV' : ', show on the TV'}`}
+              aria-label={`${p.name}${p.isFinalAnswerJudged ? ', judged' : p.id === active?.id ? `, on ${shownOn(g)}` : `, show on ${shownOn(g)}`}`}
               className={cn('flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors', !p.isFinalAnswerJudged && p.id !== active?.id && 'cursor-pointer hover:bg-studio-800', p.id === active?.id && 'bg-studio-800')}
             >
               <PlayerName>{p.name}</PlayerName>
@@ -757,7 +775,7 @@ function FinalRevealView({ slot }: { slot: Slot }) {
                   <CheckIcon className="size-5 text-ok" aria-hidden />
                 </span>
               ) : p.id === active?.id ? (
-                <Badge>On TV</Badge>
+                <Badge>{g.phonesOnly ? 'On phones' : 'On TV'}</Badge>
               ) : p.id === upNext?.id ? (
                 <Badge variant="outline">Up next</Badge>
               ) : (
@@ -784,7 +802,7 @@ function FinalRevealView({ slot }: { slot: Slot }) {
               {judged} of {order.length}
             </span>
           </p>
-          {activeCard ?? <p className="text-[0.9375rem] leading-snug text-muted-foreground">Pick a player from the list to put their response on the TV.</p>}
+          {activeCard ?? <p className="text-[0.9375rem] leading-snug text-muted-foreground">Pick a player from the list to put their response on {shownOn(g)}.</p>}
         </>
       }
       bar={
@@ -806,7 +824,7 @@ function FinalRevealView({ slot }: { slot: Slot }) {
             </Button>
           </ActionBar>
         ) : (
-          <ActionBar note={active ? 'The verdict is on the TV.' : 'Choose who goes on the TV next.'}>
+          <ActionBar note={active ? `The verdict is on ${shownOn(g)}.` : `Choose who goes on ${shownOn(g)} next.`}>
             <Button size="xl" className="w-full" disabled={!upNext} onClick={() => upNext && revealPlayerFinal(upNext.id)}>
               Reveal next{upNext ? `: ${upNext.name}` : ''}
             </Button>

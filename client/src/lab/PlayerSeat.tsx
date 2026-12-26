@@ -76,6 +76,8 @@ function Screen({ seat, finalResponse, update, remove, cancel }: SeatProps & { c
   return (
     <article aria-label={`Player: ${name}`} className={cn(
       'flex min-w-0 flex-col overflow-hidden rounded-xl border bg-studio-900 shadow-sheet',
+      // A phones-only seat carries the whole board, so it is always the tall size
+      game.phonesOnly ? 'h-[40rem]' :
       !player || game.round === 'FINAL_JEOPARDY' || game.phase === GamePhase.GAME_OVER || game.phase === GamePhase.DAILY_DOUBLE ? 'h-[36rem]' : 'h-96',
     )}>
       <div className="min-h-0 flex-1">
@@ -97,7 +99,7 @@ function Screen({ seat, finalResponse, update, remove, cancel }: SeatProps & { c
 }
 
 function Bot({ seat, finalResponse }: Pick<SeatProps, 'seat' | 'finalResponse'>) {
-  const { gameState: game, currentPlayerId, buzz, submitDailyDoubleWager, submitWager, submitFinalAnswer } = useGame();
+  const { gameState: game, currentPlayerId, buzz, pickClue, submitDailyDoubleWager, submitWager, submitFinalAnswer } = useGame();
   const player = playerById(game, currentPlayerId);
   const step = finalStep(game);
   const canBuzz = game.phase === GamePhase.CLUE && game.round !== 'FINAL_JEOPARDY' && game.buzzersOpen &&
@@ -107,17 +109,23 @@ function Bot({ seat, finalResponse }: Pick<SeatProps, 'seat' | 'finalResponse'>)
     ? Math.max(5, Math.floor(ddMax(game, player) * seat.wager / 100)) : null;
   const wager = player && step === 'wagers' && !hasWager(player) ? Math.floor(maxFinalWager(player) * seat.wager / 100) : null;
   const answer = player && step === 'clue' && !hasAnswer(player) ? finalResponse : null;
+  // In a phones-only room with player picks, the bot in control picks when its round starts and once each response card is gone, like a player would.
+  const open = game.categories.flatMap(c => c.clues).filter(c => !c.isCompleted);
+  const played = game.categories.flatMap(c => c.clues).length - open.length;
+  const pick = player && game.phonesOnly && game.playerPicks && game.phase === GamePhase.BOARD && game.round !== 'FINAL_JEOPARDY' &&
+    !game.lastReveal && game.controlPlayerId === player.id && open.length ? open[(played * 7 + 3) % open.length].id : null;
 
   React.useEffect(() => {
-    if (!currentPlayerId || (!canBuzz && dailyWager === null && wager === null && !answer)) return;
+    if (!currentPlayerId || (!canBuzz && dailyWager === null && wager === null && !answer && !pick)) return;
     const timer = window.setTimeout(() => {
       if (canBuzz) buzz(currentPlayerId);
       else if (dailyWager !== null) submitDailyDoubleWager(currentPlayerId, dailyWager);
       else if (wager !== null) submitWager(currentPlayerId, wager);
       else if (answer) submitFinalAnswer(currentPlayerId, Math.random() * 100 < seat.accuracy ? answer : 'Pass');
+      else if (pick) pickClue(pick);
     }, seat.reaction);
     return () => window.clearTimeout(timer);
-  }, [currentPlayerId, game.activeClueId, canBuzz, dailyWager, wager, answer, seat.accuracy, seat.reaction, buzz, submitDailyDoubleWager, submitWager, submitFinalAnswer]);
+  }, [currentPlayerId, game.activeClueId, canBuzz, dailyWager, wager, answer, pick, seat.accuracy, seat.reaction, buzz, pickClue, submitDailyDoubleWager, submitWager, submitFinalAnswer]);
 
   return null;
 }

@@ -22,6 +22,7 @@ interface GameContextType {
   submitWager: (playerId: string, amount: number) => void; // Final Jeopardy wager
   submitDailyDoubleWager: (playerId: string, amount: number) => void; // Daily Double wager from the player's device
   submitFinalAnswer: (playerId: string, answer: string) => void;
+  pickClue: (clueId: string) => void; // Phones-only rooms with "Let the player in control pick": the player in control opens a clue
   // Host Actions
   openClue: (clueId: string) => void;
   closeClue: () => void;
@@ -40,7 +41,7 @@ interface GameContextType {
   setFinalRevealPhase: () => void;
   setDailyDoubleConfig: (playerId: string | null, wager: number | null) => void;
   resolveDailyDouble: (correct: boolean) => void;
-  loadGameFromApi: (gameId: string) => Promise<string>;
+  loadGameFromApi: (gameId: string, mode?: RoomMode) => Promise<string>; // mode only applies when this creates the room
   endRound: () => void;
   continueFromRoundEnd: () => void; // Start the next round, or end the game when no round is left
   backToBoardFromRoundEnd: () => void; // Reopen the current round's board
@@ -106,11 +107,14 @@ function connect() {
   });
 }
 
-export async function createRoom(load?: (socket: Socket, code: string) => Promise<void>) {
+/** How a room is played, chosen when the host creates it and switched later from the Game menu. */
+export type RoomMode = { phonesOnly?: boolean; playerPicks?: boolean };
+
+export async function createRoom(load?: (socket: Socket, code: string) => Promise<void>, mode?: RoomMode) {
   const socket = connect();
   try {
     const result: { ok: true; gameId: string; hostKey: string } | { ok: false; reason: string } =
-      await socket.timeout(8000).emitWithAck('game:create');
+      await socket.timeout(8000).emitWithAck('game:create', { settings: mode ?? {} });
     if (result.ok === false) throw new Error(result.reason);
     localStorage.setItem(hostStorageKey(result.gameId), result.hostKey);
     if (load) await load(socket, result.gameId);
@@ -366,6 +370,12 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
     socketRef.current.emit('player:submitFinalAnswer', { gameId: currentGameId, playerId, answer });
   }, [currentGameId]);
 
+  // A refusal comes back as 'game:denied', which shows as the notice line
+  const pickClue = useCallback((clueId: string) => {
+    if (!socketRef.current) return;
+    socketRef.current.emit('player:pickClue', { gameId: currentGameId, clueId });
+  }, [currentGameId]);
+
   // --- Host Actions ---
 
   const openClue = useCallback((clueId: string) => {
@@ -463,7 +473,7 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
     socketRef.current.emit('host:updateSettings', { gameId: currentGameId, settings });
   }, [currentGameId]);
 
-  const loadGameFromApi = useCallback(async (gameId: string) => {
+  const loadGameFromApi = useCallback(async (gameId: string, mode?: RoomMode) => {
     const response = await fetch(`/api/games/${gameId}`);
     if (!response.ok) {
       throw new Error(`Failed to fetch game: ${response.statusText}`);
@@ -489,7 +499,7 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
         'info'
       );
     }
-    if (!currentGameId) return createRoom(load);
+    if (!currentGameId) return createRoom(load, mode);
     if (!socketRef.current?.connected) throw new Error('Not connected to the game server');
     await load(socketRef.current, currentGameId);
     return currentGameId;
@@ -567,6 +577,7 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
       submitWager,
       submitDailyDoubleWager,
       submitFinalAnswer,
+      pickClue,
       openClue,
       closeClue,
       armBuzzers,

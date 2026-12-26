@@ -21,14 +21,36 @@ function publicClue(game, clue) {
   return shown;
 }
 
-function publicState(game) {
+const entered = value => value !== undefined && value !== null;
+
+// A player's Final Jeopardy! wager and response stay with the host and on that player's own device until the host's reveal
+// puts that player on screen (or has judged them). Until then everyone else is told only that the player is locked in.
+function finalShown(game, player) {
+  return game.round === 'FINAL_JEOPARDY' && game.phase === 'FINAL_REVEAL' && (game.activePlayerId === player.id || !!player.isFinalAnswerJudged);
+}
+
+const holdsFinal = (game, player) => (entered(player.wager) || entered(player.finalAnswer)) && !finalShown(game, player);
+
+function publicPlayer(game, { socketId, ...player }, viewerId) {
+  const shown = { ...player };
+  if (player.id !== viewerId && !finalShown(game, player)) {
+    delete shown.wager;
+    delete shown.finalAnswer;
+  }
+  if (entered(player.wager)) shown.finalWagerLocked = true;
+  if (entered(player.finalAnswer)) shown.finalAnswerLocked = true;
+  return shown;
+}
+
+// The state everyone but the host receives. `viewerId` is the player whose own device it goes to, so they keep their own Final entries.
+function publicState(game, viewerId = null) {
   return {
     ...game,
     categories: game.categories.map(({ clues, ...category }) => ({
       ...category,
       clues: clues.map(clue => publicClue(game, clue))
     })),
-    players: game.players.map(({ socketId, ...player }) => player)
+    players: game.players.map(player => publicPlayer(game, player, viewerId))
   };
 }
 
@@ -46,8 +68,12 @@ module.exports = function createRooms(io, createGame, {
   function broadcast(code) {
     const room = rooms.get(code);
     if (!room) return;
-    io.to(`hosts:${code}`).emit('gameState:update', room.game);
-    io.to(code).except(`hosts:${code}`).emit('gameState:update', publicState(room.game));
+    const { game } = room;
+    io.to(`hosts:${code}`).emit('gameState:update', game);
+    // Boards and phones share one state. Only a player holding Final entries that are not on screen yet gets their own copy.
+    const holding = game.players.filter(p => p.socketId && holdsFinal(game, p));
+    io.to(code).except([`hosts:${code}`, ...holding.map(p => p.socketId)]).emit('gameState:update', publicState(game));
+    for (const p of holding) io.to(p.socketId).emit('gameState:update', publicState(game, p.id));
   }
 
   function expire(room, now) {

@@ -134,7 +134,7 @@ export default function TestLab() {
                   game.round === 'FINAL_JEOPARDY' ? 'Bots submit their own wagers and answers. You judge each response as host.' :
                   game.phase === GamePhase.DAILY_DOUBLE ? 'Choose the player on the host screen. Bots wager automatically. You show the clue and judge the answer.' :
                   game.buzzersOpen ? 'Buzzers open. Tap a player’s pad to join the race.' :
-                  phones && game.phase === GamePhase.BOARD && game.playerPicks ? 'Phones only: the player in control taps a clue on their own screen, and bots pick for themselves after the response card. You open the first clue of each round, and can open any clue from the host screen.' :
+                  phones && game.phase === GamePhase.BOARD && game.playerPicks ? 'Phones only: the player in control taps a clue on their own screen, and a bot in control picks for itself, the first clue of a round included. You can open any clue from the host screen.' :
                   phones ? 'Phones only: every seat shows the board, the clue and the response. You open each clue from the host screen, then arm the buzzers.' :
                   'Play each seat yourself or switch on bots to buzz automatically. You judge every answer as host.'}
               </div>

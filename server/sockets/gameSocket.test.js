@@ -452,7 +452,7 @@ for (const [label, settings] of [['a TV room', undefined], ['a phones-only room'
 }
 
 test('only the player in control can pick a clue, in a phones-only room with the option on', { timeout: 5000 }, async t => {
-  const { client, gameId, host } = await setup(t, undefined, { phonesOnly: true, playerPicks: true });
+  const { client, gameId, host } = await setup(t, { random: () => 1 }, { phonesOnly: true, playerPicks: true });
   const ana = client(), ben = client(), board = client();
   const first = await seat(ana, gameId, 'Ana');
   await seat(ben, gameId, 'Ben');
@@ -626,4 +626,190 @@ test('the room mode is chosen when the game is created, ignores anything else, s
   host.emit('host:resetGame', { keepPlayers: true });
   assert.deepEqual(await modes(host), [true, true, false]);
   assert.equal((await state(host)).players.length, 1);
+});
+
+for (const [label, settings] of [['a TV room', undefined], ['a phones-only room', { phonesOnly: true }]]) {
+  test(`${label} keeps Final Jeopardy wagers and responses from boards and other phones until the reveal shows them`, { timeout: 8000 }, async t => {
+    const { client, gameId, host } = await setup(t, undefined, settings);
+    const board = client(), mayaPhone = client(), theoPhone = client();
+    await join(board, gameId, 'board');
+    const maya = await seat(mayaPhone, gameId, 'Maya');
+    const theo = await seat(theoPhone, gameId, 'Theo');
+    const screens = { board: watch(board), maya: watch(mayaPhone), theo: watch(theoPhone) };
+    const MAYA = [731, 'maya-secret'], THEO = [357, 'theo-secret'];
+    // What a screen is sent for one player: [wager, response, wager locked, response locked]
+    const entry = (game, who) => {
+      const p = game.players.find(x => x.id === who.playerId);
+      return [p.wager, p.finalAnswer, p.finalWagerLocked, p.finalAnswerLocked];
+    };
+    const nothing = [undefined, undefined, undefined, undefined];
+    const heldBack = json => assert.doesNotMatch(json, /secret|"wager"|"finalAnswer"/);
+
+    const final = [{ id: 'fc', title: 'Final', clues: [clue('f', { value: 0 })] }];
+    host.emit('host:startRound', { round: 'FINAL_JEOPARDY', categories: final });
+    mayaPhone.emit('player:submitWager', { amount: MAYA[0] });
+
+    // One wager is in. Everyone can see that it is locked, and only that player's phone, and the host, can see the amount.
+    let [onBoard, onMaya, onTheo, onHost] = [await screens.board(host), await screens.maya(host), await screens.theo(host), await state(host)];
+    assert.deepEqual([entry(onBoard, maya), entry(onBoard, theo)], [[undefined, undefined, true, undefined], nothing]);
+    assert.deepEqual([entry(onTheo, maya), entry(onTheo, theo)], [[undefined, undefined, true, undefined], nothing]);
+    assert.deepEqual(entry(onMaya, maya), [731, undefined, true, undefined]);
+    assert.deepEqual(entry(onHost, maya), [731, undefined, undefined, undefined]);
+    for (const game of [onBoard, onTheo]) heldBack(text(game));
+
+    theoPhone.emit('player:submitWager', { amount: THEO[0] });
+    host.emit('host:openClue', { clueId: 'f' });
+    mayaPhone.emit('player:submitFinalAnswer', { answer: MAYA[1] });
+    theoPhone.emit('player:submitFinalAnswer', { answer: THEO[1] });
+
+    const locked = true;
+    [onBoard, onMaya, onTheo, onHost] = [await screens.board(host), await screens.maya(host), await screens.theo(host), await state(host)];
+    assert.equal(onBoard.phase, 'CLUE');
+    assert.deepEqual([entry(onBoard, maya), entry(onBoard, theo)], [[undefined, undefined, locked, locked], [undefined, undefined, locked, locked]]);
+    assert.deepEqual([entry(onMaya, maya), entry(onMaya, theo)], [[731, 'maya-secret', locked, locked], [undefined, undefined, locked, locked]]);
+    assert.deepEqual([entry(onTheo, maya), entry(onTheo, theo)], [[undefined, undefined, locked, locked], [357, 'theo-secret', locked, locked]]);
+    assert.deepEqual([onHost.players[0].wager, onHost.players[0].finalAnswer, onHost.players[1].wager, onHost.players[1].finalAnswer], [731, 'maya-secret', 357, 'theo-secret']);
+    heldBack(text(onBoard));
+    assert.doesNotMatch(text(onMaya), /theo-secret|"wager":357/);
+    assert.doesNotMatch(text(onTheo), /maya-secret|"wager":731/);
+
+    // A phone that reloads gets its own entries back, and still nobody else's
+    const reloaded = client();
+    screens.maya = watch(reloaded);
+    await join(reloaded, gameId, 'player', { playerKey: maya.playerKey });
+    onMaya = await screens.maya(host);
+    assert.deepEqual([entry(onMaya, maya), entry(onMaya, theo)], [[731, 'maya-secret', locked, locked], [undefined, undefined, locked, locked]]);
+    assert.doesNotMatch(text(onMaya), /theo-secret/);
+
+    // The reveal starts with nobody on screen: nothing is released yet
+    host.emit('host:setFinalRevealPhase', {});
+    [onBoard, onMaya, onTheo] = [await screens.board(host), await screens.maya(host), await screens.theo(host)];
+    assert.equal(onBoard.phase, 'FINAL_REVEAL');
+    assert.equal(onBoard.activePlayerId, null);
+    heldBack(text(onBoard));
+    assert.deepEqual([entry(onMaya, maya), entry(onMaya, theo)], [[731, 'maya-secret', locked, locked], [undefined, undefined, locked, locked]]);
+    assert.deepEqual(entry(onTheo, maya), [undefined, undefined, locked, locked]);
+
+    // Maya comes on screen: hers is released to everyone, Theo's is not
+    host.emit('host:revealPlayerFinal', { playerId: maya.playerId });
+    [onBoard, onMaya, onTheo] = [await screens.board(host), await screens.maya(host), await screens.theo(host)];
+    assert.deepEqual([entry(onBoard, maya), entry(onBoard, theo)], [[731, 'maya-secret', locked, locked], [undefined, undefined, locked, locked]]);
+    assert.deepEqual(entry(onTheo, maya), [731, 'maya-secret', locked, locked]);
+    assert.deepEqual(entry(onTheo, theo), [357, 'theo-secret', locked, locked]);
+    assert.doesNotMatch(text(onBoard) + text(onMaya), /theo-secret/);
+
+    // Judged, she stays released while Theo's is still held back
+    host.emit('host:handleJudgment', { correct: true });
+    onBoard = await screens.board(host);
+    assert.deepEqual(entry(onBoard, maya), [731, 'maya-secret', locked, locked]);
+    assert.equal(onBoard.players.find(p => p.id === maya.playerId).isFinalAnswerJudged, true);
+    assert.deepEqual(entry(onBoard, theo), [undefined, undefined, locked, locked]);
+
+    host.emit('host:revealPlayerFinal', { playerId: theo.playerId });
+    [onBoard, onMaya] = [await screens.board(host), await screens.maya(host)];
+    assert.deepEqual([entry(onBoard, maya), entry(onBoard, theo)], [[731, 'maya-secret', locked, locked], [357, 'theo-secret', locked, locked]]);
+    assert.deepEqual(entry(onMaya, theo), [357, 'theo-secret', locked, locked]);
+  });
+}
+
+test('each round starts with the show’s first picker: a random player, then the lowest score, a tie going to the player listed first', { timeout: 5000 }, async t => {
+  const asked = [];
+  const draws = [2, 0];
+  const { client, gameId, host } = await setup(t, { random: n => { asked.push(n); return draws.shift() ?? 0; } });
+  const board = client();
+  await join(board, gameId, 'board');
+  const screen = watch(board);
+  const start = async round => {
+    host.emit('host:startRound', { round, categories: sampleBoard() });
+    return (await state(host)).controlPlayerId;
+  };
+  const setScores = async scores => {
+    const { players } = await state(host);
+    players.forEach((p, i) => host.emit('host:updateScore', { playerId: p.id, delta: scores[i] - p.score }));
+    assert.deepEqual((await state(host)).players.map(p => p.score), scores);
+  };
+
+  // Nobody to pick yet: the host opens the first clue
+  assert.equal(await start('JEOPARDY'), null);
+  assert.equal(await start('DOUBLE_JEOPARDY'), null);
+  assert.deepEqual(asked, []);
+
+  const [ana, ben, cy] = [await seat(client(), gameId, 'Ana'), await seat(client(), gameId, 'Ben'), await seat(client(), gameId, 'Cy')];
+
+  // Jeopardy!: a random player, drawn from everyone listed. Boards and phones are sent who it is.
+  assert.equal(await start('JEOPARDY'), cy.playerId);
+  assert.equal((await screen(host)).controlPlayerId, cy.playerId);
+  assert.equal(await start('JEOPARDY'), ana.playerId);
+  assert.deepEqual(asked, [3, 3]);
+
+  // Double Jeopardy!: the lowest score, with no draw
+  await setScores([600, 200, 400]);
+  assert.equal(await start('DOUBLE_JEOPARDY'), ben.playerId);
+  assert.equal((await screen(host)).controlPlayerId, ben.playerId);
+  await setScores([-200, 100, 500]);
+  assert.equal(await start('DOUBLE_JEOPARDY'), ana.playerId);
+  // A tie goes to the player listed first among those tied, wherever they are on the list, and to the first of everyone at $0
+  await setScores([600, 100, 100]);
+  assert.equal(await start('DOUBLE_JEOPARDY'), ben.playerId);
+  await setScores([0, 0, 0]);
+  assert.equal(await start('DOUBLE_JEOPARDY'), ana.playerId);
+  assert.deepEqual(asked, [3, 3]);
+
+  // Final Jeopardy! has no pick, and the first picker leaving the game leaves nobody in control
+  assert.equal(await start('FINAL_JEOPARDY'), null);
+  assert.equal(await start('DOUBLE_JEOPARDY'), ana.playerId);
+  host.emit('host:removePlayer', { playerId: ana.playerId });
+  assert.equal((await state(host)).controlPlayerId, null);
+});
+
+test('loading a game starts its first round with that round’s first picker', { timeout: 5000 }, async t => {
+  const asked = [];
+  const { client, gameId, host } = await setup(t, { random: n => { asked.push(n); return 1; } });
+  const rounds = { JEOPARDY: sampleBoard(), DOUBLE_JEOPARDY: sampleBoard(), FINAL_JEOPARDY: sampleBoard() };
+  const load = async loaded => {
+    assert.equal((await host.emitWithAck('host:loadGame', { game: { title: 'Library' }, rounds: loaded })).ok, true);
+    return (await state(host)).controlPlayerId;
+  };
+
+  assert.equal(await load(rounds), null);
+  assert.deepEqual(asked, []);
+
+  const ana = await seat(client(), gameId, 'Ana');
+  const ben = await seat(client(), gameId, 'Ben');
+  // Jeopardy!: a random player. A game that opens with Double Jeopardy! starts everyone level at $0: the player listed first.
+  assert.equal(await load(rounds), ben.playerId);
+  assert.deepEqual(asked, [2]);
+  assert.equal(await load({ DOUBLE_JEOPARDY: sampleBoard() }), ana.playerId);
+  assert.equal(await load({ FINAL_JEOPARDY: sampleBoard() }), null);
+  assert.deepEqual(asked, [2]);
+});
+
+test('with player picks on, the player who starts a round in control picks its first clue, and the host can still open any clue', { timeout: 5000 }, async t => {
+  const { client, gameId, host } = await setup(t, { random: () => 1 }, { phonesOnly: true, playerPicks: true });
+  const anaPhone = client(), benPhone = client();
+  const ana = await seat(anaPhone, gameId, 'Ana');
+  const ben = await seat(benPhone, gameId, 'Ben');
+  const pick = (socket, clueId) => socket.emitWithAck('player:pickClue', { clueId });
+  const open = async () => (await state(host)).activeClueId;
+
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  assert.equal((await state(host)).controlPlayerId, ben.playerId);
+  assert.equal((await pick(anaPhone, 'a')).ok, false);
+  assert.equal(await open(), null);
+  assert.deepEqual(await pick(benPhone, 'a'), { ok: true });
+  assert.equal(await open(), 'a');
+  host.emit('host:skipClue', {});
+
+  host.emit('host:openClue', { clueId: 'c' });
+  assert.equal(await open(), 'c');
+  host.emit('host:skipClue', {});
+
+  // Double Jeopardy!: the lowest score picks first
+  host.emit('host:updateScore', { playerId: ben.playerId, delta: 400 });
+  host.emit('host:startRound', { round: 'DOUBLE_JEOPARDY', categories: sampleBoard() });
+  assert.equal((await state(host)).controlPlayerId, ana.playerId);
+  assert.equal((await pick(benPhone, 'a')).ok, false);
+  assert.equal(await open(), null);
+  assert.deepEqual(await pick(anaPhone, 'a'), { ok: true });
+  assert.equal(await open(), 'a');
 });

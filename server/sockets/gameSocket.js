@@ -3,6 +3,7 @@
  * Manages real-time game state synchronization between host, players, and board views
  */
 
+const { randomInt } = require('node:crypto');
 const { v4: uuidv4 } = require('uuid');
 
 const createRooms = require('./rooms');
@@ -117,6 +118,17 @@ function openClue(game, clueId) {
   console.log(`Clue ${clueId} opened (Daily Double: ${isDailyDouble})`);
 }
 
+// Who picks the first clue of a round, as on the show: a random player in Jeopardy!, the lowest score in Double Jeopardy!
+// (a tie goes to the player listed first, the leftmost podium). Final Jeopardy! has no pick. Nobody, when there are no players.
+// Connection state does not matter, as for every other change of control: the host can open any clue meanwhile.
+function firstPicker(game, round, random) {
+  const { players } = game;
+  if (!players.length) return null;
+  if (round === 'JEOPARDY') return players[random(players.length)].id;
+  if (round === 'DOUBLE_JEOPARDY') return players.reduce((lowest, p) => (p.score < lowest.score ? p : lowest)).id;
+  return null;
+}
+
 // A new game in the same room: board and buzzer settings belong to the host, so they carry over.
 // With keepPlayers everyone stays connected with their score and answers cleared.
 function freshGameFrom(previous, gameId, keepPlayers) {
@@ -164,7 +176,7 @@ function finalizeWinner(game, broadcast) {
 }
 
 module.exports = function(io, options) {
-  const { revealMs = REVEAL_MS, ...roomOptions } = options || {};
+  const { revealMs = REVEAL_MS, random = randomInt, ...roomOptions } = options || {};
   const { bind, getGame, broadcast } = createRooms(io, createDefaultGameState, roomOptions);
 
   // Marks the open clue played. In a phones-only room every phone then shows its correct response for a few seconds.
@@ -631,7 +643,7 @@ module.exports = function(io, options) {
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
       game.dailyDoubleSubmittedWager = null;
-      game.controlPlayerId = null;
+      game.controlPlayerId = firstPicker(game, round, random);
       game.missedPlayerIds = [];
       game.lastReveal = null;
       
@@ -776,7 +788,8 @@ module.exports = function(io, options) {
      *   emit('host:loadGame', { gameId, game: { id, title }, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } }, ack?)
      * Each round is a Category[]. It is a new game: every player stays with their score reset to $0, and the board
      * settings are kept. The server keeps all three rounds, so host:startRound without categories (and a host refresh)
-     * uses them. Starts the first round that has categories. ack({ ok: true, players, round }) or ack({ ok: false, reason }).
+     * uses them. Starts the first round that has categories, with its first picker in control (see firstPicker).
+     * ack({ ok: true, players, round }) or ack({ ok: false, reason }).
      */
     on('host:loadGame', ({ gameId, game: meta = {}, rounds = {} } = {}, ack, room) => {
       const reply = typeof ack === 'function' ? ack : () => {};
@@ -796,6 +809,7 @@ module.exports = function(io, options) {
       };
       game.round = first;
       game.categories = cloneCategories(stored[first]);
+      game.controlPlayerId = firstPicker(game, first, random);
       room.rounds = stored;
       room.game = game;
 

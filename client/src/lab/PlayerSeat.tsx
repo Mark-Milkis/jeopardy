@@ -109,7 +109,7 @@ function Bot({ seat, finalResponse }: Pick<SeatProps, 'seat' | 'finalResponse'>)
     ? Math.max(5, Math.floor(ddMax(game, player) * seat.wager / 100)) : null;
   const wager = player && step === 'wagers' && !hasWager(player) ? Math.floor(maxFinalWager(player) * seat.wager / 100) : null;
   const answer = player && step === 'clue' && !hasAnswer(player) ? finalResponse : null;
-  // In a phones-only room with player picks, the bot in control picks once the response card is gone, like a player would.
+  // In a phones-only room with player picks, the bot in control picks when its round starts and once each response card is gone, like a player would.
   const open = game.categories.flatMap(c => c.clues).filter(c => !c.isCompleted);
   const played = game.categories.flatMap(c => c.clues).length - open.length;
   const pick = player && game.phonesOnly && game.playerPicks && game.phase === GamePhase.BOARD && game.round !== 'FINAL_JEOPARDY' &&

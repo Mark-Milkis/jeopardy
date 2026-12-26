@@ -23,8 +23,10 @@ export interface Player {
   buzzerStatus: BuzzerStatus;
   avatar?: string;
   lockedOutUntil?: number; // Timestamp for early buzz penalty
-  wager?: number;
-  finalAnswer?: string;
+  wager?: number; // Final Jeopardy wager. Boards and phones get it only for their own player, until the reveal shows each player
+  finalAnswer?: string; // Same for the Final Jeopardy response
+  finalWagerLocked?: boolean; // Boards and phones: this player has locked a Final wager (the amount is held back)
+  finalAnswerLocked?: boolean; // Boards and phones: this player has locked a Final response (the text is held back)
   isFinalAnswerJudged?: boolean;
   finalAnswerCorrect?: boolean; // Verdict on the Final Jeopardy response, set when judged
   isConnected?: boolean; // Whether player's socket is currently connected

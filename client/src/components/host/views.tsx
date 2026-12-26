@@ -64,7 +64,7 @@ export function PickView({ slot = 'all' }: { slot?: 'all' | 'side' }) {
               {playersPick ? 'They tap the clue on their phone. You can open any clue too.' : slot === 'side' ? 'Select the clue they choose on the board.' : 'Tap the clue they choose.'}
             </>
           ) : playersPick ? (
-            'Nobody is in control yet, so you open the first clue. After that the player in control taps the clue on their phone.'
+            'Nobody is in control yet, so you open the next clue. After a correct answer, that player taps the clue on their phone.'
           ) : slot === 'side' ? (
             'Select the clue the first player chooses on the board.'
           ) : (

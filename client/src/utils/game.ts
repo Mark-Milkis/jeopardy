@@ -54,8 +54,9 @@ export const ddMax = (g: GameState, p: Player) => Math.max(p.score, g.round === 
 
 export const maxFinalWager = (p: Player) => Math.max(0, p.score);
 
-export const hasWager = (p: Player) => p.wager !== undefined && p.wager !== null;
-export const hasAnswer = (p: Player) => p.finalAnswer !== undefined && p.finalAnswer !== null;
+/** Locked in, for any player. The host has the amounts; boards and phones are told only that a player has locked one in. */
+export const hasWager = (p: Player) => p.finalWagerLocked === true || (p.wager !== undefined && p.wager !== null);
+export const hasAnswer = (p: Player) => p.finalAnswerLocked === true || (p.finalAnswer !== undefined && p.finalAnswer !== null);
 
 /** A player's score before their Final Jeopardy verdict was applied. Keeps the reveal order stable while players are judged. */
 export function preFinalScore(p: Player) {

@@ -122,11 +122,20 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
   const [isConnected, setIsConnected] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<'error' | 'info'>('error');
-  const dismissNotice = useCallback(() => setNotice(null), []);
-  // Setters are stable, so the socket listeners registered once below can call this safely
+  const noticeTimerRef = useRef<number | undefined>(undefined);
+  const dismissNotice = useCallback(() => {
+    window.clearTimeout(noticeTimerRef.current);
+    setNotice(null);
+  }, []);
+  // Setters and the ref are stable, so the socket listeners registered once below can call this safely.
+  // Confirmations clear themselves after a while; errors stay until dismissed.
   const say = (text: string, tone: 'error' | 'info' = 'error') => {
+    window.clearTimeout(noticeTimerRef.current);
     setNotice(text);
     setNoticeTone(tone);
+    if (tone === 'info') {
+      noticeTimerRef.current = window.setTimeout(() => setNotice((n) => (n === text ? null : n)), 10000);
+    }
   };
   const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(() => {
     // Try to restore player ID from localStorage on mount

@@ -39,7 +39,7 @@ Stage 1: frontend-builder (node:22-alpine)
 Stage 2: final image (node:22-alpine)
   ├─ Install backend dependencies
   ├─ Copy backend source
-  ├─ Generate version information
+  ├─ Set the same build metadata as the client
   ├─ Copy built frontend from Stage 1
   └─ Configure non-root user & healthcheck
 ```
@@ -47,11 +47,24 @@ Stage 2: final image (node:22-alpine)
 ### Key Features
 
 1. **Optimized Caching**: Package files copied first for better layer caching
-2. **Production Dependencies Only**: Uses `npm ci --only=production`
+2. **Production Dependencies Only**: Uses `npm ci --omit=dev`
 3. **Non-Root User**: Runs as `nodejs` user (UID 1001) for security
 4. **Health Check**: Built-in health check on `/health` endpoint
 5. **Signal Handling**: Uses `dumb-init` for proper signal forwarding
 6. **Small Image Size**: Alpine Linux base (~150MB final image)
+
+## Build metadata
+
+The Docker context excludes `.git`. Without build arguments, a local image reports `0.0.0-dev` with unknown Git details, regardless of the Docker image name. To use the [Git-derived version](docs/VERSIONING.md), run these commands from the checkout with Node and Git installed:
+
+```bash
+node server/version.js --env > .env.build
+docker compose --env-file .env.build up -d --build jeopardy
+# For development instead:
+docker compose --env-file .env.build --profile dev up --build jeopardy-dev
+```
+
+Regenerate `.env.build` after switching commits or tags. For a direct `docker build`, pass each line as `--build-arg NAME=value`. Both Dockerfiles accept `VERSION` (the full string), `GIT_SHA`, `GIT_BRANCH` and `BUILD_DATE`. The production image embeds the version in the client and keeps the metadata in the server's environment. Don't override it at runtime: that would change the API but not the built client.
 
 ## Build Commands
 
@@ -59,12 +72,6 @@ Stage 2: final image (node:22-alpine)
 ```bash
 # Standard build
 docker build -t jeopardy:latest .
-
-# With version tag
-docker build -t jeopardy:2.0.0 .
-
-# With build args (used by CI/CD)
-docker build --build-arg VERSION=2.1.0 -t jeopardy:2.1.0 .
 ```
 
 ### Development Build
@@ -256,45 +263,17 @@ docker builder prune
 docker build --no-cache -t jeopardy:latest .
 ```
 
-### Version Info Not Showing
-```bash
-# Version is generated at build time
-# Rebuild image to update version
-docker build -t jeopardy:latest .
+### Version is missing or unexpected
 
-# Check version inside container
-docker run --rm jeopardy:latest cat server/version.json
+Check that the [build metadata](#build-metadata) came from a full checkout with tags. Rebuild the image and compare the host's **Game menu → About** with `fullVersion`:
+
+```bash
+curl http://localhost:3000/api/version
 ```
 
 ## CI/CD Integration
 
-The Dockerfile is designed to work with GitHub Actions:
-
-### Build Dev Workflow
-```yaml
-- name: Build Docker image
-  uses: docker/build-push-action@v5
-  with:
-    context: .
-    file: ./Dockerfile
-    push: true
-    tags: jeopardy:${{ steps.meta.outputs.branch }}-${{ steps.meta.outputs.sha }}
-```
-
-### Release Workflow
-```yaml
-- name: Build Docker image
-  uses: docker/build-push-action@v5
-  with:
-    context: .
-    file: ./Dockerfile
-    push: true
-    tags: |
-      jeopardy:latest
-      jeopardy:${{ steps.extract_version.outputs.version }}
-```
-
-See [.github/workflows/build-dev.yml](.github/workflows/build-dev.yml) and [.github/workflows/version-release.yml](.github/workflows/version-release.yml) for full CI/CD configuration.
+[Branch builds](.github/workflows/build-dev.yml) and [tagged releases](.github/workflows/version-release.yml) compute metadata before building and pass all four arguments to Docker. Run `bash scripts/test-docker.sh` locally with Docker, Git and Node installed to check the client bundle, server metadata and live API against the checkout.
 
 ## Image Size
 
@@ -333,7 +312,7 @@ docker exec -it jeopardy sh
 docker exec jeopardy ls -la /usr/src/app
 
 # View version
-docker exec jeopardy cat server/version.json
+docker exec jeopardy node server/version.js
 ```
 
 ### Cleanup
@@ -388,6 +367,6 @@ server {
 ---
 
 For more information, see:
-- [VERSIONING.md](VERSIONING.md) - Version management
+- [VERSIONING.md](docs/VERSIONING.md) - Version management
 - [README.md](README.md) - Application overview
-- [README_SOCKETS.md](README_SOCKETS.md) - Socket.IO API
+- [README_SOCKETS.md](docs/README_SOCKETS.md) - Socket.IO API

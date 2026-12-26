@@ -5,7 +5,7 @@
 ```bash
 # Terminal 1 - Backend
 cd /workspaces/jeopardy
-node app.js
+npm start
 
 # Terminal 2 - Frontend  
 cd /workspaces/jeopardy/client/src
@@ -17,12 +17,17 @@ npm run dev
 | Service | URL | Purpose |
 |---------|-----|---------|
 | Backend | http://localhost:3000 | Socket.IO server + API |
+| Build details | http://localhost:3000/api/version | Version, commit, branch and build date |
 | Frontend | http://localhost:5173 | React app |
 | Test Page | http://localhost:3000/socket-test.html | Socket.IO testing |
 | Host View | http://localhost:5173/#/host | Game control panel |
 | Player View | http://localhost:5173/#/play | Buzzer interface |
 | Board View | http://localhost:5173/#/board | Display board |
 | Multiplayer lab | http://localhost:5173/#/lab | [Rehearse with players and bots](../README.md#rehearse-a-multiplayer-game) (Vite dev or build with `VITE_ENABLE_LAB=true`) |
+
+## Versions
+
+Check the home footer, **Game menu → About** on the host, or `npm run version:info` in a checkout. Only a pushed `vX.Y.Z` Git tag starts a [release](VERSIONING.md#publish-a-release). Between tags, builds show the next patch with a `dev` suffix, commit count and short SHA.
 
 ## 📡 Socket.IO Events
 

@@ -25,7 +25,7 @@ Open [http://localhost:5173/](http://localhost:5173/) or the URL Vite prints. Th
 
 **Docker:** Run `docker compose up -d` or `docker build -t jeopardy .` followed by `docker run -p 3000:3000 jeopardy`. Open [http://localhost:3000/](http://localhost:3000/). See the [Docker guide](DOCKER.md) for configuration and storage.
 
-**Tests:** Run `npm test` at the root after `npm ci`. The Node test runner starts temporary local servers for real Socket.IO gameplay and room checks. The media test uses a local archive fixture. Neither the frontend nor a running game server is required.
+**Tests:** Run `npm test` at the root after `npm ci`, with Git installed. The Node test runner starts temporary local servers for real Socket.IO gameplay and room checks. Media tests use a local archive fixture and version tests use a disposable Git repository. Neither the frontend nor a running game server is required.
 
 ## Host or join a room
 
@@ -89,7 +89,9 @@ Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite dev server (use 
 
 The app uses React 19, TypeScript and Vite with an Express and Socket.IO backend. See the [project structure](docs/PROJECT_STRUCTURE.md) and [Socket.IO API](docs/README_SOCKETS.md).
 
-Development builds include the Git SHA. To release a version, run **Actions → Version Bump** and choose patch, minor or major, or push a semantic version tag such as `v2.1.0`. Check the running version at `/api/version`. See the [versioning guide](docs/VERSIONING.md) and [quick reference](docs/VERSION_QUICK_REF.md).
+**Git tags set the version.** A commit tagged `v2.1.0` builds as `2.1.0`. Three commits later the build might be `2.1.1-dev.3+abc1234`. Check the home footer for the short version, **Game menu → About** for the full version, or `/api/version` for build details.
+
+To release, tag the intended commit and push that tag, for example `git tag v2.1.0 && git push origin v2.1.0`. That push triggers the release workflow. No package edits or release button are needed. See the [versioning guide](docs/VERSIONING.md) for local builds, CI and release instructions.
 
 ## Credits
 

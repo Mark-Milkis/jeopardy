@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Sheet } from '@/components/jeopardy/sheet';
+import { VersionBadge } from '@/components/VersionBadge';
 import { cn } from '@/lib/utils';
 import { useGame, useLibraryRoot } from '@/services/gameService';
 import { GamePhase } from '@/types';
@@ -258,7 +259,7 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
           <h3 className="px-4 pb-1 pt-3 font-ui text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">Buzzers</h3>
           <PenaltyRow />
         </section>
-        <section aria-label="Game actions" className="space-y-2 p-3">
+        <section aria-label="Game actions" className="space-y-2 px-3 py-2">
           <Button
             variant="outline"
             className="w-full"
@@ -292,7 +293,7 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
           )}
           {confirm && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Scores reset and the board clears, so you can pick another game. The same players stay in.</p>}
         </section>
-        <section aria-label="Other screens" className="grid grid-cols-2 gap-2 p-3">
+        <section aria-label="Other screens" className="grid grid-cols-2 gap-2 px-3 py-2">
           <Button asChild variant="ghost">
             <Link to={`${root}/seasons`}>Browse games</Link>
           </Button>
@@ -304,6 +305,10 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
               Audience board <ExternalLinkIcon />
             </a>
           </Button>
+        </section>
+        <section aria-label="About" className="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2 text-muted-foreground">
+          <h3 className="font-ui text-[0.8125rem] font-bold uppercase tracking-[0.12em]">About</h3>
+          <p className="text-sm">Jeopardy Pro <VersionBadge /></p>
         </section>
       </div>
     </Sheet>

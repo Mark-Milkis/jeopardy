@@ -28,14 +28,9 @@ jobs:
         with:
           node-version: '22'
           
-      - name: Set version with git SHA
-        run: |
-          node scripts/sync-version.js --git-sha
-          
-      - name: Display version info
-        run: |
-          cat server/version.json
-          
+      - name: Derive build metadata from Git
+        run: node server/version.js --env >> "$GITHUB_ENV"
+
       - name: Install root dependencies
         run: npm ci
 
@@ -63,15 +58,9 @@ jobs:
         if: github.event_name == 'push'
         uses: docker/setup-buildx-action@v3
 
-      - name: Extract metadata
+      - name: Name branch images
         if: github.event_name == 'push'
-        id: meta
-        run: |
-          BRANCH_NAME=${GITHUB_REF#refs/heads/}
-          BRANCH_NAME=${BRANCH_NAME//\//-}  # Replace / with -
-          SHA_SHORT=$(git rev-parse --short HEAD)
-          echo "branch=${BRANCH_NAME}" >> $GITHUB_OUTPUT
-          echo "sha=${SHA_SHORT}" >> $GITHUB_OUTPUT
+        run: echo "IMAGE_BRANCH=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_ENV"
 
       - name: Build and push Docker image
         if: github.event_name == 'push'
@@ -81,7 +70,10 @@ jobs:
           file: ./Dockerfile
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/jeopardy:${{ steps.meta.outputs.branch }}-${{ steps.meta.outputs.sha }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/jeopardy:${{ steps.meta.outputs.branch }}-latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/jeopardy:${{ env.IMAGE_BRANCH }}-${{ env.GIT_SHA }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/jeopardy:${{ env.IMAGE_BRANCH }}-latest
           build-args: |
-            VERSION=${{ steps.meta.outputs.sha }}
+            VERSION=${{ env.VERSION }}
+            GIT_SHA=${{ env.GIT_SHA }}
+            GIT_BRANCH=${{ env.GIT_BRANCH }}
+            BUILD_DATE=${{ env.BUILD_DATE }}

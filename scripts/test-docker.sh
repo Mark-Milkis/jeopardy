@@ -26,13 +26,13 @@ test_step() {
 
 pass() {
     echo -e "${GREEN}✓ PASS${NC}"
-    ((TESTS_PASSED++))
+    ((++TESTS_PASSED))
 }
 
 fail() {
     local msg=${1:-""}
     echo -e "${RED}✗ FAIL${NC} $msg"
-    ((TESTS_FAILED++))
+    ((++TESTS_FAILED))
 }
 
 info() {
@@ -40,8 +40,14 @@ info() {
 }
 
 # Test 1: Build the image
+BUILD_ENV=$(node server/version.js --env)
+BUILD_ARGS=()
+while IFS= read -r field; do
+    BUILD_ARGS+=(--build-arg "$field")
+done <<< "$BUILD_ENV"
+EXPECTED_VERSION=$(printf '%s\n' "$BUILD_ENV" | sed -n 's/^VERSION=//p')
 test_step "Building Docker image"
-if docker build -t jeopardy:test . > /tmp/docker-build.log 2>&1; then
+if docker build "${BUILD_ARGS[@]}" -t jeopardy:test . > /tmp/docker-build.log 2>&1; then
     pass
 else
     fail "(see /tmp/docker-build.log)"
@@ -54,11 +60,17 @@ fi
 test_step "Checking image size"
 SIZE=$(docker images jeopardy:test --format "{{.Size}}")
 echo -e "${GREEN}✓${NC} Size: $SIZE"
-((TESTS_PASSED++))
+((++TESTS_PASSED))
 
-# Test 3: Check version file exists
-test_step "Checking version file in image"
-if docker run --rm jeopardy:test test -f server/version.json; then
+# Test 3: Confirm the client bundle and server use the Git-derived version
+test_step "Checking client and server versions"
+if docker run --rm jeopardy:test node -e '
+    const fs = require("node:fs");
+    const expected = process.argv[1];
+    const files = fs.readdirSync("public/assets").filter(name => name.endsWith(".js"));
+    if (require("./server/version").getVersion().fullVersion !== expected ||
+        !files.some(name => fs.readFileSync("public/assets/" + name, "utf8").includes(expected))) process.exit(1);
+' "$EXPECTED_VERSION"; then
     pass
 else
     fail
@@ -120,10 +132,10 @@ fi
 
 # Test 10: Check version endpoint
 test_step "Checking version API endpoint"
-VERSION_RESPONSE=$(curl -sf http://localhost:3001/api/version 2>/dev/null)
-if [ -n "$VERSION_RESPONSE" ]; then
+if VERSION_RESPONSE=$(curl -sf http://localhost:3001/api/version) &&
+   node -e 'process.exit(JSON.parse(process.argv[1]).fullVersion === process.argv[2] ? 0 : 1)' "$VERSION_RESPONSE" "$EXPECTED_VERSION"; then
     pass
-    info "Version: $(echo $VERSION_RESPONSE | jq -r '.fullVersion' 2>/dev/null || echo 'unknown')"
+    info "Version: $EXPECTED_VERSION"
 else
     fail
 fi
@@ -155,8 +167,7 @@ echo ""
 # Display version info
 echo "Version Information:"
 echo "-------------------"
-docker run --rm jeopardy:test cat server/version.json | jq '.' 2>/dev/null || \
-docker run --rm jeopardy:test cat server/version.json
+printf '%s\n' "$VERSION_RESPONSE"
 
 echo ""
 

@@ -3,7 +3,7 @@ name: Release Version
 on:
   push:
     tags:
-      - 'v*.*.*'  # Triggers on semantic version tags like v2.0.0, v2.1.0, etc.
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 jobs:
   release:
@@ -23,17 +23,9 @@ jobs:
         with:
           node-version: '22'
           
-      - name: Extract version from tag
-        id: extract_version
-        run: |
-          VERSION=${GITHUB_REF#refs/tags/v}
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
-          echo "Version: ${VERSION}"
+      - name: Verify the pushed tag and derive build metadata
+        run: node server/version.js --env "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
 
-      - name: Update package versions
-        run: |
-          node scripts/sync-version.js --version ${{ steps.extract_version.outputs.version }}
-          
       - name: Install root dependencies
         run: npm ci
 
@@ -54,12 +46,13 @@ jobs:
         run: |
           mkdir -p release
           cp -r server release/
+          node server/version.js > release/server/build-info.json
           cp -r games release/
           cp package.json package-lock.json release/
           cp Dockerfile release/
           cp -r client/src/dist release/public
           cd release
-          tar -czf ../jeopardy-v${{ steps.extract_version.outputs.version }}.tar.gz .
+          tar -czf "../jeopardy-v${VERSION}.tar.gz" .
 
       - name: Login to Docker Hub
         uses: docker/login-action@v3
@@ -78,16 +71,19 @@ jobs:
           push: true
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/jeopardy:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/jeopardy:${{ steps.extract_version.outputs.version }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/jeopardy:${{ env.VERSION }}
           build-args: |
-            VERSION=${{ steps.extract_version.outputs.version }}
+            VERSION=${{ env.VERSION }}
+            GIT_SHA=${{ env.GIT_SHA }}
+            GIT_BRANCH=${{ env.GIT_BRANCH }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
-          name: Release v${{ steps.extract_version.outputs.version }}
+          name: Release v${{ env.VERSION }}
           files: |
-            jeopardy-v${{ steps.extract_version.outputs.version }}.tar.gz
+            jeopardy-v${{ env.VERSION }}.tar.gz
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

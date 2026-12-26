@@ -15,7 +15,7 @@
 - ✅ **Security** - Runs as non-root user (nodejs:1001)
 - ✅ **Health checks** - Built-in /health endpoint monitoring
 - ✅ **Signal handling** - Uses dumb-init for proper SIGTERM/SIGINT
-- ✅ **Version integration** - Generates version.json at build time
+- ✅ **Version integration** - Uses the same Git metadata for Vite and Express
 - ✅ **Production ready** - Only production dependencies in final image
 
 **Build Process**:
@@ -23,7 +23,7 @@
 1. Build frontend (React + Vite) → dist/
 2. Install backend dependencies (production only)
 3. Copy backend source
-4. Generate version information
+4. Set the server environment from the same build arguments
 5. Copy built frontend to /public
 6. Configure non-root user
 7. Set health check & entrypoint
@@ -62,7 +62,7 @@
 - Node modules (installed in container)
 - Build outputs (generated in container)
 - Environment files (except .env.example)
-- Generated version files
+- Release tarball metadata
 - Documentation and legacy code
 - Test files
 
@@ -89,7 +89,7 @@
 **Automated tests for**:
 - ✅ Image builds successfully
 - ✅ Image size is reasonable
-- ✅ Version file exists
+- ✅ Client and server versions match the checkout
 - ✅ Frontend was built
 - ✅ Server files present
 - ✅ Runs as non-root user
@@ -106,7 +106,7 @@
 | **Build Type** | Single-stage | Multi-stage |
 | **Image Size** | ~450MB | ~150MB |
 | **Frontend Build** | ❌ Not included | ✅ Built in container |
-| **Version Info** | ❌ Not generated | ✅ Auto-generated |
+| **Version Info** | ❌ Not generated | ✅ Supplied by CI or Compose |
 | **User** | node (default) | nodejs (1001) |
 | **Health Check** | ❌ None | ✅ Built-in |
 | **Signal Handling** | ❌ Basic | ✅ dumb-init |
@@ -117,14 +117,15 @@
 
 ### Production Deployment
 ```bash
-# Build
-docker build -t jeopardy:2.0.0 .
+# Build from a Git checkout
+node server/version.js --env > .env.build
+docker compose --env-file .env.build build jeopardy
 
 # Run
 docker run -p 3000:3000 \
   -v $(pwd)/games:/usr/src/app/games \
   --name jeopardy \
-  jeopardy:2.0.0
+  jeopardy:latest
 
 # Or use docker-compose
 docker compose up -d
@@ -144,15 +145,7 @@ docker run -p 3000:3000 -p 5173:5173 \
 ```
 
 ### CI/CD (GitHub Actions)
-```yaml
-- name: Build and push
-  uses: docker/build-push-action@v5
-  with:
-    context: .
-    file: ./Dockerfile
-    push: true
-    tags: jeopardy:latest
-```
+See [build metadata](../DOCKER.md#build-metadata) and the [tag release process](VERSIONING.md#publish-a-release).
 
 ## 🔍 Testing Results
 
@@ -167,7 +160,7 @@ Expected output:
 
 Building Docker image... ✓ PASS
 Checking image size... ✓ Size: 150MB
-Checking version file in image... ✓ PASS
+Checking client and server versions... ✓ PASS
 Checking frontend build output... ✓ PASS
 Checking frontend assets... ✓ PASS
 Checking server files... ✓ PASS
@@ -187,10 +180,7 @@ Test Results:
 ## 📝 Integration with Existing Systems
 
 ### Version System Integration
-- ✅ Version script runs during Docker build
-- ✅ Generates `server/version.json` and `client/src/version.json`
-- ✅ Available via `/api/version` endpoint
-- ✅ Git SHA is "unknown" in container (expected, version set by CI/CD before build)
+Vite embeds `VERSION` in the client. Express reads `VERSION`, `GIT_SHA`, `GIT_BRANCH` and `BUILD_DATE` at startup and serves them through `/api/version`. The values come from Git outside the container.
 
 ### GitHub Actions Integration
 The new Dockerfile is fully integrated with:
@@ -204,21 +194,18 @@ The new Dockerfile is fully integrated with:
 /usr/src/app/
 ├── server/              # Backend code
 │   ├── index.js
-│   ├── version.js       # Runtime accessor
-│   └── version.json     # Generated at build
+│   └── version.js       # Build metadata helper
 ├── public/              # Built frontend (from dist/)
 │   ├── index.html
 │   └── assets/
 ├── games/               # Custom games (volume mount)
-├── scripts/
-│   └── sync-version.js
 ├── package.json
 └── node_modules/        # Production deps only
 ```
 
 ## ⚠️ Important Notes
 
-1. **Git Not in Image**: Git isn't installed in Alpine image to keep size small. Version script falls back to "unknown" for git info. CI/CD sets version before build.
+1. **Git Not in Image**: Without build arguments, both stages fall back to `0.0.0-dev` with unknown Git details.
 
 2. **Volume Persistence**: Custom games in `/games` directory should be mounted as volume for persistence.
 

@@ -24,9 +24,8 @@ public/
 .env.*
 !.env.example
 
-# Generated files
-server/version.json
-client/src/version.json
+# Only used in prebuilt release tarballs
+server/build-info.json
 
 # OS files
 .DS_Store

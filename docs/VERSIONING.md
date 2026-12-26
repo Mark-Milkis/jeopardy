@@ -1,251 +1,37 @@
-# Versioning System Documentation
+# Versions and releases
 
-## Overview
+Only Git tags in the form `vMAJOR.MINOR.PATCH` define releases. Use three decimal numbers without leading zeros. Annotated and lightweight tags both work. The two private `package.json` files are neither read for the app version nor rewritten by builds.
 
-Jeopardy Pro uses an automated versioning system with:
-- **Semantic Versioning** (MAJOR.MINOR.PATCH) for releases
-- **Git SHA + Branch** for development/test builds
-- **Synchronized versions** across root and client package.json files
-- **GitHub Actions integration** for automated builds and releases
+## Check a build
 
-## Version Format
+The home footer shows the version and marks development builds with `dev`. The host's **Game menu → About** shows the full string, also available by hovering over the footer version. The multiplayer lab is [enabled separately](../README.md#rehearse-a-multiplayer-game).
 
-### Release Builds (Tagged Releases)
-- Format: `v2.1.0` (clean semantic version)
-- Docker tags: `jeopardy:latest`, `jeopardy:2.1.0`
-- Triggered by: Git tags matching `v*.*.*`
+| Checkout | Example `fullVersion` |
+| --- | --- |
+| Before the first reachable release tag, 14 commits | `0.0.1-dev.14+abc1234` |
+| Exactly on `v2.1.0` | `2.1.0` |
+| Three commits after `v2.1.0` | `2.1.1-dev.3+abc1234` |
+| No Git history or supplied metadata | `0.0.0-dev` |
 
-### Development Builds (Branches)
-- Format: `2.0.0+abc1234.feature-v2-overhaul` (version + build metadata)
-- Docker tags: `jeopardy:feature-v2-overhaul-abc1234`, `jeopardy:feature-v2-overhaul-latest`
-- Triggered by: Pushes to master, feature/*, develop branches
+Run `npm run version:info` at the root to inspect the current checkout. [The helper](../server/version.js) uses `git describe` with only valid release tags. Between tags it increments the patch of the nearest reachable release and adds the commit distance and short SHA. Before the first release it counts all commits reachable from `HEAD`. Fetch full history and tags for accurate counts. Restart Express and Vite after changing commits or tags; rebuild any static client.
 
-## Manual Version Management
+`GET /api/version` returns `version` (numeric core), `buildMetadata` (development suffix or an empty string), `fullVersion` (both combined), `gitSha`, `gitBranch` and `buildDate`. The timestamp is set once in CI or at local startup, not per request. Missing Git details are `unknown`; an unavailable build date is `null`.
 
-### Sync Versions
-Keep root and client package.json in sync:
+## Publish a release
+
+Choose a new major for breaking changes, minor for compatible features or patch for fixes. From a clean checkout of the intended release commit, check `git log -1`, then create and push **one** tag. For example:
+
 ```bash
-npm run version:sync
-```
-
-### Set Development Version (with Git SHA)
-```bash
-npm run version:dev
-```
-This creates version like: `2.0.0+abc1234.feature-v2-overhaul`
-
-### Set Specific Version
-```bash
-npm run version:set 2.1.0
-```
-
-### Build with Version
-```bash
-# Production build (uses current version)
-npm run build
-
-# Development build (includes git SHA)
-npm run build:dev
-```
-
-## GitHub Actions Workflows
-
-### 1. Build Development (`build-dev.yml`)
-**Triggers:**
-- Push to master, feature/*, develop branches
-- Pull requests to master
-
-**Actions:**
-- Sets version with git SHA
-- Builds frontend
-- Runs tests (when implemented)
-- Pushes Docker image with branch + SHA tags
-
-**Example Docker tags produced:**
-- `jeopardy:feature-v2-overhaul-abc1234`
-- `jeopardy:feature-v2-overhaul-latest`
-
-### 2. Release Version (`version-release.yml`)
-**Triggers:**
-- Git tags matching `v*.*.*` (e.g., `v2.1.0`)
-
-**Actions:**
-- Extracts version from tag
-- Updates package.json files
-- Builds production artifacts
-- Creates tarball release
-- Pushes Docker images with version tags
-- Creates GitHub Release with notes
-
-**Example Docker tags produced:**
-- `jeopardy:latest`
-- `jeopardy:2.1.0`
-
-### 3. Version Bump (`version-bump.yml`)
-**Triggers:**
-- Manual workflow dispatch
-
-**Actions:**
-- Allows selecting patch/minor/major bump
-- Updates version in both package.json files
-- Commits changes
-- Creates and pushes git tag
-- Triggers release workflow automatically
-
-**Usage:**
-1. Go to GitHub Actions tab
-2. Select "Version Bump" workflow
-3. Click "Run workflow"
-4. Choose bump type (patch/minor/major)
-5. Workflow will commit, tag, and trigger release
-
-## Creating a Release
-
-### Method 1: Manual Tag (Recommended for CI/CD)
-```bash
-# Ensure you're on the branch you want to release
-git checkout master
-git pull
-
-# Create and push tag (triggers version-release.yml)
-git tag -a v2.1.0 -m "Release v2.1.0"
+git tag v2.1.0
 git push origin v2.1.0
 ```
 
-### Method 2: GitHub Actions UI (Easiest)
-1. Go to repository on GitHub
-2. Navigate to Actions tab
-3. Select "Version Bump" workflow
-4. Click "Run workflow" button
-5. Select bump type:
-   - **patch**: 2.0.0 → 2.0.1 (bug fixes)
-   - **minor**: 2.0.0 → 2.1.0 (new features, backwards compatible)
-   - **major**: 2.0.0 → 3.0.0 (breaking changes)
-6. Click "Run workflow"
-7. Release workflow automatically triggers
+The [release workflow](../.github/workflows/version-release.yml) verifies that the pushed tag is valid and points to the checked-out commit. It runs tests, builds the client, publishes Docker images tagged `2.1.0` and `latest`, and creates a GitHub Release with notes and a `jeopardy-v2.1.0.tar.gz` archive. Image publishing requires `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` in Actions secrets.
 
-## Version Information at Runtime
+The archive includes the built client in `public/` and a matching `server/build-info.json`. Extract it, run `npm ci --omit=dev`, then `npm start` with Node 22.12 or later. No Git checkout is needed.
 
-### Backend (Node.js)
-```javascript
-const version = require('./server/version');
+## How metadata reaches the app
 
-console.log(version.fullVersion);  // "2.0.0+abc1234.feature-v2-overhaul"
-console.log(version.version);      // "2.0.0"
-console.log(version.gitSha);       // "abc1234"
-console.log(version.gitBranch);    // "feature-v2-overhaul"
-console.log(version.buildDate);    // "2026-01-26T10:30:00.000Z"
-```
+The [development workflow](../.github/workflows/build-dev.yml) builds and tests pull requests to `master` and pushes to `master`, `develop` and `feature/*`. Only branch pushes publish branch images. Both workflows check out full history and run `node server/version.js --env` once, passing the pushed tag as an extra argument for releases.
 
-### Frontend (React/TypeScript)
-```typescript
-import { version } from './utils/version';
-
-console.log(version.fullVersion);  // "2.0.0+abc1234.feature-v2-overhaul"
-console.log(version.version);      // "2.0.0"
-console.log(version.gitSha);       // "abc1234"
-console.log(version.gitBranch);    // "feature-v2-overhaul"
-```
-
-### API Endpoint
-```bash
-curl http://localhost:3000/api/version
-```
-
-Response:
-```json
-{
-  "version": "2.0.0",
-  "buildMetadata": "+abc1234.feature-v2-overhaul",
-  "fullVersion": "2.0.0+abc1234.feature-v2-overhaul",
-  "buildDate": "2026-01-26T10:30:00.000Z",
-  "gitSha": "abc1234",
-  "gitBranch": "feature-v2-overhaul"
-}
-```
-
-## File Structure
-
-```
-/workspaces/jeopardy/
-├── scripts/
-│   └── sync-version.js          # Version synchronization script
-├── server/
-│   ├── version.js               # Runtime version accessor
-│   └── version.json             # Generated version data
-├── client/src/
-│   ├── utils/
-│   │   └── version.ts           # Frontend version utility
-│   ├── version.json             # Generated version data
-│   └── package.json             # Client package (synced)
-├── package.json                 # Root package (source of truth)
-└── .github/workflows/
-    ├── build-dev.yml            # Development builds
-    ├── version-release.yml      # Release builds
-    ├── version-bump.yml         # Automated version bumping
-    └── docker-image.yml         # Legacy (deprecated)
-```
-
-## Version Synchronization
-
-The `scripts/sync-version.js` ensures:
-1. Root package.json version is source of truth
-2. Client package.json version stays in sync
-3. Version files generated for runtime access
-4. Build metadata added for development builds
-
-## Docker Image Tags Strategy
-
-### Development Builds
-- `{branch}-{sha}` - Specific commit (e.g., `master-abc1234`)
-- `{branch}-latest` - Latest on branch (e.g., `master-latest`)
-
-### Release Builds
-- `latest` - Latest stable release
-- `{version}` - Specific version (e.g., `2.1.0`)
-
-## Best Practices
-
-1. **Never manually edit version numbers** - Use npm scripts or GitHub Actions
-2. **Always sync before building** - Scripts handle this automatically
-3. **Use semantic versioning** - Follow MAJOR.MINOR.PATCH convention
-4. **Tag releases properly** - Use `v` prefix (e.g., `v2.1.0`)
-5. **Keep package.json files in sync** - Use `npm run version:sync` if manual changes needed
-
-## Troubleshooting
-
-### Versions out of sync
-```bash
-npm run version:sync
-```
-
-### Version file missing
-```bash
-npm run version:sync  # Regenerates version.json files
-```
-
-### GitHub Actions failing
-- Verify Docker Hub credentials in repository secrets:
-  - `DOCKERHUB_USERNAME`
-  - `DOCKERHUB_TOKEN`
-- Ensure `GITHUB_TOKEN` has write permissions (usually automatic)
-
-### Manual recovery
-If version.json files are missing or corrupted:
-```bash
-node scripts/sync-version.js --git-sha
-```
-
-## Environment Variables
-
-None required! Version information is embedded during build.
-
-Optional for Docker builds:
-- `VERSION` - Build arg for version override
-
-## Migration Notes
-
-- Old workflow (`docker-image.yml`) deprecated
-- All new builds use `build-dev.yml` or `version-release.yml`
-- Version files (`version.json`) are git-ignored (generated at build time)
-- Client and root package.json must stay synchronized
+`VERSION` carries the full string. `GIT_SHA`, `GIT_BRANCH` and `BUILD_DATE` travel with it to the [Docker builds](../DOCKER.md#build-metadata). Vite embeds the version at build time; Express reads the same metadata at startup. Without supplied metadata, local Vite and Express use Git directly. `npm test` exercises tag handling in a temporary repository, without touching your tags.

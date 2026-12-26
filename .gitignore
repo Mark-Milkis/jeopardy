@@ -4,9 +4,8 @@ games/
 # Server caches (season list status)
 .data/
 
-# Generated version files (created by scripts/sync-version.js)
-server/version.json
-client/src/version.json
+# Local Docker build metadata
+.env.build
 
 # Build outputs
 client/src/dist/

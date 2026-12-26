@@ -2,7 +2,7 @@
 # Stage 1: Build frontend
 FROM node:22-alpine AS frontend-builder
 
-WORKDIR /app/client
+WORKDIR /app/client/src
 
 # Copy client package files
 COPY client/src/package*.json ./
@@ -12,9 +12,14 @@ RUN npm ci
 
 # Copy client source
 COPY client/src/ ./
+COPY server/version.js /app/server/version.js
 
 # Build frontend (Vite)
 ARG VITE_ENABLE_LAB=false
+ARG VERSION
+ARG GIT_SHA
+ARG GIT_BRANCH
+ARG BUILD_DATE
 RUN npm run build
 
 # Stage 2: Setup backend and assemble final image
@@ -37,15 +42,15 @@ RUN npm ci --omit=dev && \
 COPY server/ ./server/
 COPY games/ ./games/
 
-# Copy version script and generate version info
-COPY scripts/sync-version.js ./scripts/
-COPY client/src/package.json ./client/src/package.json
-
-# Generate version information (production build)
-RUN node scripts/sync-version.js
+# Use the same Git metadata as the client without shipping a checkout.
+ARG VERSION
+ARG GIT_SHA
+ARG GIT_BRANCH
+ARG BUILD_DATE
+ENV VERSION="${VERSION}" GIT_SHA="${GIT_SHA}" GIT_BRANCH="${GIT_BRANCH}" BUILD_DATE="${BUILD_DATE}"
 
 # Copy built frontend from previous stage
-COPY --from=frontend-builder /app/client/dist ./public
+COPY --from=frontend-builder /app/client/src/dist ./public
 
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs && \

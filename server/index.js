@@ -6,7 +6,7 @@
 var express = require('express'),
   routes = require('./routes'),
   api = require('./routes/api'),
-  http = require('http'),
+  version = require('./version').getVersion(),
   path = require('path');
 
 var logger = require('morgan');
@@ -52,21 +52,8 @@ if (app.get('env') === 'production') {
  * Routes
  */
 
-// Version endpoint
 app.get('/api/version', function(req, res) {
-  try {
-    const versionInfo = require('./version');
-    res.json(versionInfo);
-  } catch (error) {
-    res.json({
-      version: require('../package.json').version,
-      buildMetadata: '',
-      fullVersion: require('../package.json').version,
-      buildDate: new Date().toISOString(),
-      gitSha: 'unknown',
-      gitBranch: 'unknown'
-    });
-  }
+  res.json(version);
 });
 
 // Health check endpoint

@@ -210,6 +210,8 @@ The TV frame is a 16:9 size container. The board is a six-column grid with a 1.3
 
 The host phone is a column: top bar (round, connection), a score summary, a scrolling work area, and a pinned action bar at the bottom with the main control. The pick-a-clue view stacks categories as rows of five 48px value buttons instead of a six-column grid. Final Jeopardy adds a four-step progress row (Wagers, Clue, Reveal, Finish) under the top bar. Sheets (all scores, game menu) rise from the bottom of the phone, leave the bar visible and close with a 44px button.
 
+The version is a muted Barlow caption, not an action or a game status. The home footer groups it with the credits, with `dev` after the number on development builds. The host's Game menu shows the full version under About.
+
 Tables collapse below 768px into stacked, labelled rows through a `data-label` on each cell, so nothing scrolls sideways. Dialogs are full screen under 640px and a centred 42rem sheet above.
 
 Spacing follows the 4px scale. Interactive targets are at least 44px; the dense `sm` button (36px) is allowed only in desktop tables and becomes 44px on phones.
@@ -404,5 +406,4 @@ Each screen was driven at 3 and at 12 players, scores on and off, at 390px, 768p
 - A loaded game is held in server memory, like the rest of the game state, so restarting the server clears it.
 - Clue images come from the game's media URLs through the server's `/media` route and need network access to the source. Offline, the host and the TV show an "Image unavailable" notice instead of a broken image.
 - The TV frames and the board were checked by measurement at 1280x720, not on a real television.
-- `VersionBadge.tsx` is unused by the app and was not restyled.
 - The sample game `games/00test.json` had five strings stored with Windows-1252 bytes read as Mac Roman ("ìCan you see anything?î", "Eva PerÛn", "Itís", "OíHara"); their `clue_html` entities were right. The data is repaired. Games fetched from J-Archive were checked and arrive correctly encoded, so the app itself needed no change.

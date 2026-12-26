@@ -2,7 +2,6 @@ import React from 'react';
 
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/hooks/useMedia';
-import { useWakeLock } from '@/hooks/useWakeLock';
 import { useGame } from '../services/gameService';
 import { GamePhase } from '../types';
 import { finalStep } from '../utils/game';
@@ -19,7 +18,6 @@ type SheetName = 'scores' | 'menu' | 'invite' | null;
  * and the current step in a column beside it. Both drive the same game through the same panels.
  */
 const HostView: React.FC = () => {
-  useWakeLock();
   const { gameState: g, armBuzzers, notice, noticeTone, dismissNotice } = useGame();
   const wide = useMediaQuery('(min-width: 1024px)');
   const [root, setRoot] = React.useState<HTMLDivElement | null>(null);

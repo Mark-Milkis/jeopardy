@@ -382,10 +382,11 @@ Status: built. The app now runs on this system end to end. This section records 
 2. `maxPlayers` removed. Any number of players can join, from the join screen or the host.
 3. `controlPlayerId` (last correct answer; a Daily Double player keeps control), `missedPlayerIds` (who already answered the open clue) and `finalAnswerCorrect` (so the Final verdict and its amount survive a refresh). Each player gets one attempt per clue: once in `missedPlayerIds` the server ignores their buzzes and keeps them out when the buzzers re-open, until the next clue. The host's scores mark them "Out", the player's pad says so, and the TV strip dims them.
 4. `host:returnToBoard`: closes an open clue without marking it played. Used by "Back to board" on the host.
-5. `host:resetGame` takes `keepPlayers`. "Reset game" in the menu keeps the players with zero scores and keeps the three board settings; loading a game still clears the lobby, as before.
+5. `host:resetGame` takes `keepPlayers`. "Reset game" in the menu keeps the players with zero scores and keeps the three board settings.
 6. `alert()` calls in the client service became an in-page notice.
 7. `player:submitDailyDoubleWager` `{ gameId, playerId, amount }`: the Daily Double player locks their own wager on their phone ($5 to the larger of their score and $1,000, or $2,000 in Double Jeopardy!; the server checks the phase, the player and the range). It is stored as `dailyDoubleSubmittedWager` and the host sees it live, then shows the clue with it. If the phone is offline the host enters the wager; while it is online the host can still choose "Enter wager for them". The audience board says "wagering", then "wager locked".
 8. "Back to board" on the round-end screen uses `host:continueFromRoundEnd`, which now only acts from the round-end screen and reopens the same round with its played clues and control intact. Useful after "End round early".
+9. `host:loadGame` replaces the old reset-then-start sequence. The server keeps all three rounds of a library game and reports `loadedGame` `{ id, title, rounds }`, so a host refresh still starts the game's own Double Jeopardy! and Final Jeopardy!. Loading is a new game in the same room: players stay, scores go to $0, and the host sees "Loaded {title}. 3 players stay in, with scores reset to $0." The round-end button names the next round the game has and reads "End the game" when none is left.
 
 **Screens**
 Audience board and clues (`BoardView`, `components/jeopardy/board.tsx`), host (`HostView`, `components/host/`), player (`PlayerView`, `components/jeopardy/buzzer.tsx`), home, seasons, season detail, game preview dialog, editor and developer console are all on the system. Shared selectors are in `client/src/utils/game.ts` and the layout hooks in `client/src/hooks/useMedia.ts`.
@@ -399,7 +400,7 @@ Each screen was driven at 3 and at 12 players, scores on and off, at 390px, 768p
 - Verified in Chrome only (headless Chrome at 390, 768, 1024, 1280, 1440 and 1920 wide). Safari, Firefox and real phones are untested; container-query units need a current browser (Safari 16+, Chrome 105+).
 - Players in the verification runs were real browser pages for the host, the board and one player, and socket.io clients for the rest. Real buzzer latency across a network, wake lock and haptics on a phone were not exercised.
 - The TV shows the correct response in Final Jeopardy only after the host judges that player.
-- Loading a game from the library still clears the players and scores (unchanged). A host page refresh loses the Double Jeopardy and Final categories of a loaded game (also unchanged); they fall back to generated ones.
+- A loaded game is held in server memory, like the rest of the game state, so restarting the server clears it.
 - Clue images come from the game's media URLs through the server's `/media` route and need network access to the source. Offline, the host and the TV show an "Image unavailable" notice instead of a broken image.
 - The TV frames and the board were checked by measurement at 1280x720, not on a real television.
 - `VersionBadge.tsx` is unused by the app and was not restyled.

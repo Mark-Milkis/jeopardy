@@ -148,7 +148,7 @@ const GamePreviewModal: React.FC<GamePreviewModalProps> = ({ gameId, onClose }) 
         <DialogFooter className="justify-between">
           <div className="w-full space-y-2">
             {loadError && <StatusLine tone="error">{loadError}</StatusLine>}
-            {gameData && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Loading replaces the game on the host. Scores and players are cleared, so load before players join.</p>}
+            {gameData && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Loading starts this game on the host. Players who have joined stay in, with scores reset to $0.</p>}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
               <DialogClose asChild>
                 <Button variant="outline" className="max-sm:w-full">

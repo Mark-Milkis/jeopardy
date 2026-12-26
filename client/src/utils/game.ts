@@ -25,6 +25,15 @@ export function findActive(g: GameState): { clue: Clue; category: Category } | n
 
 export const cluesLeft = (g: GameState) => allClues(g).filter((c) => !c.isCompleted).length;
 
+const ROUND_ORDER: GameRound[] = ['JEOPARDY', 'DOUBLE_JEOPARDY', 'FINAL_JEOPARDY'];
+
+/** The round after this one. A loaded game skips rounds it has no categories for. null: the game ends here. */
+export function nextRound(g: GameState): GameRound | null {
+  const later = ROUND_ORDER.slice(ROUND_ORDER.indexOf(g.round) + 1);
+  const loaded = g.loadedGame;
+  return (loaded ? later.find((r) => (loaded.rounds[r] ?? 0) > 0) : later[0]) ?? null;
+}
+
 export const playerById = (g: GameState, id: string | null | undefined) => (id ? (g.players.find((p) => p.id === id) ?? null) : null);
 
 export const sortedByScore = (ps: Player[]) => [...ps].sort((a, b) => b.score - a.score);

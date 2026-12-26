@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { useGame } from '@/services/gameService';
 import { GamePhase } from '@/types';
 import type { GameState, Player } from '@/types';
-import { buzzDelaySeconds, cluesLeft, ddMax, ddStep, finalClue, findActive, finalStep, hasAnswer, hasWager, playerById, preFinalScore, rankOf, revealOrder, roundName, sortedByScore, usd } from '@/utils/game';
+import { buzzDelaySeconds, cluesLeft, ddMax, ddStep, finalClue, findActive, finalStep, hasAnswer, hasWager, nextRound, playerById, preFinalScore, rankOf, revealOrder, roundName, sortedByScore, usd } from '@/utils/game';
 import { ActionBar, Body, ClueCard, FinalStepper, PlayerName, secs } from './parts';
 
 /** Every panel below fills the column it is given: Body scrolls, ActionBar stays pinned to the bottom. */
@@ -468,7 +468,8 @@ type Slot = 'all' | 'main' | 'side';
 
 export function RoundEndView({ onScores, slot = 'all' }: { onScores?: () => void; slot?: Slot }) {
   const { gameState: g, continueFromRoundEnd, backToBoardFromRoundEnd } = useGame();
-  const next = g.round === 'JEOPARDY' ? 'Double Jeopardy!' : 'Final Jeopardy!';
+  const upcoming = nextRound(g);
+  const next = upcoming ? `Start ${roundName(upcoming)}` : 'End the game';
   const left = cluesLeft(g);
   const info = (
     <div>
@@ -501,7 +502,7 @@ export function RoundEndView({ onScores, slot = 'all' }: { onScores?: () => void
       </Body>
       <ActionBar note={left > 0 ? `${left} ${left === 1 ? 'clue is' : 'clues are'} still on the board. Go back to play ${left === 1 ? 'it' : 'them'}.` : undefined}>
         <Button size="xl" className="w-full" onClick={continueFromRoundEnd}>
-          Start {next}
+          {next}
         </Button>
         <Button variant="outline" className="w-full" onClick={backToBoardFromRoundEnd}>
           Back to board

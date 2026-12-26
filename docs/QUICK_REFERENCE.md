@@ -41,8 +41,9 @@ socket.emit('host:openClue', { gameId, clueId })
 socket.emit('host:armBuzzers', { gameId })
 socket.emit('host:handleJudgment', { gameId, correct })
 socket.emit('host:closeClue', { gameId })
-socket.emit('host:startRound', { gameId, round, categories })
-socket.emit('host:resetGame', { gameId })
+socket.emit('host:startRound', { gameId, round, categories }) // omit categories to play the loaded game's round
+socket.emit('host:loadGame', { gameId, game: { id, title }, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } }, ack) // players stay, scores reset
+socket.emit('host:resetGame', { gameId, keepPlayers })
 ```
 
 ### Server → All Clients

@@ -52,6 +52,13 @@ export interface Category {
 
 export type GameRound = 'JEOPARDY' | 'DOUBLE_JEOPARDY' | 'FINAL_JEOPARDY';
 
+/** A library game held on the server ('host:loadGame'). rounds counts the categories in each round. */
+export interface LoadedGameInfo {
+  id: string;
+  title: string;
+  rounds: Record<GameRound, number>;
+}
+
 export interface GameState {
   phase: GamePhase;
   round: GameRound;
@@ -70,6 +77,7 @@ export interface GameState {
   controlPlayerId?: string | null; // Last player to answer correctly
   missedPlayerIds?: string[]; // Players who missed the current clue; they cannot buzz again until the next clue
   armTimestamp?: number | null; // Server time when buzzers were last armed
+  loadedGame?: LoadedGameInfo | null; // Set while a library game is loaded; the server starts its later rounds, so they survive a host refresh
 }
 
 // Initial Data Mock

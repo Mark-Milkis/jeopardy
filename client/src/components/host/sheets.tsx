@@ -227,7 +227,7 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
   const canEnd = g.phase === GamePhase.BOARD && g.categories.length > 0 && g.round !== 'FINAL_JEOPARDY';
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} container={container} title="Game menu" description="Board settings and game actions.">
+    <Sheet open={open} onOpenChange={onOpenChange} container={container} title="Game menu" description={g.loadedGame ? `Hosting ${g.loadedGame.title}.` : 'Board settings and game actions.'}>
       <div className="divide-y">
         <section aria-label="Board settings">
           <h3 className="px-4 pb-1 pt-3 font-ui text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">Audience board</h3>
@@ -274,7 +274,7 @@ export function MenuSheet({ open, onOpenChange, container }: SheetProps) {
               Reset game
             </Button>
           )}
-          {confirm && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Scores and the board reset. The same players stay in the game.</p>}
+          {confirm && <p className="text-[0.9375rem] leading-snug text-muted-foreground">Scores reset and the board clears, so you can pick another game. The same players stay in.</p>}
         </section>
         <section aria-label="Other screens" className="grid grid-cols-2 gap-2 p-3">
           <Button asChild variant="ghost">

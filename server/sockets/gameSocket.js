@@ -8,6 +8,12 @@ const { v4: uuidv4 } = require('uuid');
 // Game state storage (in-memory, can be moved to Redis/DB later)
 const games = new Map();
 
+// Library games loaded into a room: all three rounds, by room. Kept on the server (outside the broadcast state)
+// so a host refresh can still start Double Jeopardy! and Final Jeopardy! from the same game.
+const loadedGames = new Map();
+const ROUNDS = ['JEOPARDY', 'DOUBLE_JEOPARDY', 'FINAL_JEOPARDY'];
+const cloneCategories = (categories) => JSON.parse(JSON.stringify(categories || []));
+
 // Latency mitigation constants
 const BUZZ_ARBITRATION_WINDOW_MS = 50;  // Collect buzzes for this long before picking a winner
 const EARLY_BUZZ_TOLERANCE_MS = 50;     // Grace period to avoid false penalties from clock drift
@@ -60,7 +66,30 @@ function createDefaultGameState(gameId = 'default') {
     missedPlayerIds: [],      // Players who answered the current clue incorrectly; one attempt per clue, so they stay out until the next clue
     armTimestamp: null,   // Server time when buzzers were last armed
     pendingWinner: null,  // { playerId, effectiveBuzzTime } during arbitration window
+    loadedGame: null,     // { id, title, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } as category counts } for a library game
   };
+}
+
+// A new game in the same room: board and buzzer settings belong to the host, so they carry over.
+// With keepPlayers everyone stays connected with their score and answers cleared.
+function freshGameFrom(previous, gameId, keepPlayers) {
+  const newGame = createDefaultGameState(gameId);
+  newGame.showScoresOnBoard = previous.showScoresOnBoard;
+  newGame.showControl = previous.showControl;
+  newGame.earlyBuzzPenaltyDuration = previous.earlyBuzzPenaltyDuration;
+  if (keepPlayers) {
+    newGame.players = previous.players.map(p => ({
+      id: p.id,
+      name: p.name,
+      score: 0,
+      buzzerStatus: BuzzerStatus.IDLE,
+      avatar: p.avatar,
+      lockedOutUntil: 0,
+      isConnected: p.isConnected,
+      socketId: p.socketId
+    }));
+  }
+  return newGame;
 }
 
 // Get or create game
@@ -653,9 +682,18 @@ module.exports = function(io) {
     
     socket.on('host:startRound', ({ gameId, round, categories }) => {
       const game = getGame(gameId);
+      const stored = loadedGames.get(gameId);
       
       game.round = round;
-      game.categories = categories || [];
+      // Without categories, play this round from the loaded game (fresh copy, nothing played yet).
+      // Explicit categories are a sample or custom round, which replaces any loaded game.
+      if (Array.isArray(categories)) {
+        game.categories = categories;
+        game.loadedGame = null;
+        loadedGames.delete(gameId);
+      } else {
+        game.categories = stored ? cloneCategories(stored[round]) : [];
+      }
       game.phase = GamePhase.BOARD;
       game.activeClueId = null;
       game.buzzersOpen = false;
@@ -789,27 +827,40 @@ module.exports = function(io) {
     });
     
     socket.on('host:resetGame', ({ gameId, keepPlayers = false }) => {
-      const previous = getGame(gameId);
-      const newGame = createDefaultGameState(gameId);
-      // Board and buzzer settings belong to the host, not to one game
-      newGame.showScoresOnBoard = previous.showScoresOnBoard;
-      newGame.showControl = previous.showControl;
-      newGame.earlyBuzzPenaltyDuration = previous.earlyBuzzPenaltyDuration;
-      if (keepPlayers) {
-        // New game, same room: scores and answers clear, everyone stays connected
-        newGame.players = previous.players.map(p => ({
-          id: p.id,
-          name: p.name,
-          score: 0,
-          buzzerStatus: BuzzerStatus.IDLE,
-          avatar: p.avatar,
-          lockedOutUntil: 0,
-          isConnected: p.isConnected,
-          socketId: p.socketId
-        }));
-      }
+      const newGame = freshGameFrom(getGame(gameId), gameId, keepPlayers);
+      loadedGames.delete(gameId);
       games.set(gameId, newGame);
       console.log(`Game ${gameId} reset`);
+      broadcastGameState(io, gameId);
+    });
+
+    /**
+     * Load a library game into the room.
+     *   emit('host:loadGame', { gameId, game: { id, title }, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } }, ack?)
+     * Each round is a Category[]. It is a new game: every player stays with their score reset to $0, and the board
+     * settings are kept. The server keeps all three rounds, so host:startRound without categories (and a host refresh)
+     * uses them. Starts the first round that has categories. ack({ ok: true, players, round }) or ack({ ok: false, reason }).
+     */
+    socket.on('host:loadGame', ({ gameId, game: meta = {}, rounds = {} } = {}, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      const stored = {};
+      ROUNDS.forEach(r => { stored[r] = Array.isArray(rounds[r]) ? cloneCategories(rounds[r]) : []; });
+      const first = ROUNDS.find(r => stored[r].length > 0);
+      if (!first) return reply({ ok: false, reason: 'This game has no categories.' });
+
+      const game = freshGameFrom(getGame(gameId), gameId, true);
+      game.loadedGame = {
+        id: String(meta.id ?? ''),
+        title: String(meta.title || 'Untitled game'),
+        rounds: { JEOPARDY: stored.JEOPARDY.length, DOUBLE_JEOPARDY: stored.DOUBLE_JEOPARDY.length, FINAL_JEOPARDY: stored.FINAL_JEOPARDY.length }
+      };
+      game.round = first;
+      game.categories = cloneCategories(stored[first]);
+      loadedGames.set(gameId, stored);
+      games.set(gameId, game);
+
+      console.log(`Loaded "${game.loadedGame.title}" into game ${gameId} with ${game.players.length} players`);
+      reply({ ok: true, players: game.players.length, round: first });
       broadcastGameState(io, gameId);
     });
     

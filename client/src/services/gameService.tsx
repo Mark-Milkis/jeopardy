@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { GameState, GamePhase, Player, BuzzerStatus, INITIAL_CATEGORIES, Category, GameRound } from '../types';
 import { io, Socket } from 'socket.io-client';
 import { convertLegacyGame } from '../utils/legacyGameConverter';
+import { nextRound } from '../utils/game';
 
 interface GameContextType {
   gameState: GameState;
@@ -36,10 +37,9 @@ interface GameContextType {
   setFinalRevealPhase: () => void;
   setDailyDoubleConfig: (playerId: string | null, wager: number | null) => void;
   resolveDailyDouble: (correct: boolean) => void;
-  loadCategories: (categories: Category[]) => void;
-  loadGameFromApi: (gameId: string) => Promise<void>;
+  loadGameFromApi: (gameId: string) => Promise<void>; // 'host:loadGame': players stay, scores reset, every round is kept on the server
   endRound: () => void;
-  continueFromRoundEnd: () => void; // Start the next round
+  continueFromRoundEnd: () => void; // Start the next round, or end the game when no round is left
   backToBoardFromRoundEnd: () => void; // Reopen the current round's board
   endGame: () => void;
   // Player Management
@@ -99,12 +99,6 @@ const STORAGE_KEYS = {
 
 export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
   const socketRef = useRef<Socket | null>(null);
-  // Store loaded game categories for all rounds (J, DJ, FJ)
-  const loadedGameCategoriesRef = useRef<{
-    jeopardy: Category[];
-    doubleJeopardy: Category[];
-    finalJeopardy: Category[];
-  } | null>(null);
 
   // Clock synchronisation — keeps an estimate of (serverTime - clientTime) so
   // that buzz events carry a server-equivalent timestamp for fair arbitration.
@@ -405,44 +399,29 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
 
   const resetGame = useCallback((keepPlayers = false) => {
     if (!socketRef.current) return;
-    // Clear any loaded game categories
-    loadedGameCategoriesRef.current = null;
+    // The server drops any loaded game too
     socketRef.current.emit('host:resetGame', { gameId: currentGameId, keepPlayers });
   }, [currentGameId]);
 
-  const startDoubleJeopardy = useCallback(() => {
-    console.log('startDoubleJeopardy called, socket?', !!socketRef.current);
+  // A loaded game is held on the server, so its rounds start without categories (this also survives a host refresh).
+  // Without one, the round is generated sample data.
+  const startRound = useCallback((round: GameRound) => {
     if (!socketRef.current) return;
-    // Use loaded categories if available, otherwise generate defaults
-    const categories = loadedGameCategoriesRef.current?.doubleJeopardy || generateCategories('DOUBLE_JEOPARDY');
-    console.log('[GameService] Starting Double Jeopardy with', categories.length, 'categories (from loaded game:', !!loadedGameCategoriesRef.current, ')');
-    socketRef.current.emit('host:startRound', { 
-      gameId: currentGameId, 
-      round: 'DOUBLE_JEOPARDY',
-      categories 
-    });
-  }, [currentGameId]);
+    const categories = gameState.loadedGame ? undefined : generateCategories(round);
+    socketRef.current.emit('host:startRound', { gameId: currentGameId, round, categories });
+  }, [currentGameId, gameState.loadedGame]);
 
-  const startFinalJeopardy = useCallback(() => {
-    if (!socketRef.current) return;
-    // Use loaded categories if available, otherwise generate defaults
-    const categories = loadedGameCategoriesRef.current?.finalJeopardy || generateCategories('FINAL_JEOPARDY');
-    console.log('[GameService] Starting Final Jeopardy with', categories.length, 'categories (from loaded game:', !!loadedGameCategoriesRef.current, ')');
-    socketRef.current.emit('host:startRound', { 
-      gameId: currentGameId, 
-      round: 'FINAL_JEOPARDY',
-      categories 
-    });
-  }, [currentGameId]);
+  const startDoubleJeopardy = useCallback(() => startRound('DOUBLE_JEOPARDY'), [startRound]);
+
+  const startFinalJeopardy = useCallback(() => startRound('FINAL_JEOPARDY'), [startRound]);
 
   const startJeopardy = useCallback(() => {
-    console.log('startJeopardy called, socket?', !!socketRef.current);
     if (!socketRef.current) return;
-    const categories = generateCategories('JEOPARDY');
+    // A sample round always sends its own categories, which replaces any loaded game
     socketRef.current.emit('host:startRound', {
       gameId: currentGameId,
       round: 'JEOPARDY',
-      categories
+      categories: generateCategories('JEOPARDY')
     });
   }, [currentGameId]);
 
@@ -461,72 +440,43 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     socketRef.current.emit('host:updateSettings', { gameId: currentGameId, settings });
   }, [currentGameId]);
 
-  const loadCategories = useCallback((categories: Category[]) => {
-    if (!socketRef.current) return;
-    // Load categories for current round
-    socketRef.current.emit('host:startRound', { 
-      gameId: currentGameId, 
-      round: gameState.round,
-      categories 
-    });
-  }, [currentGameId, gameState.round]);
-
   const loadGameFromApi = useCallback(async (gameId: string) => {
-    try {
-      console.log(`[GameService] Loading game from API: ${gameId}`);
-      
-      // Fetch game data from backend
-      const response = await fetch(`/api/games/${gameId}`);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch game: ${response.statusText}`);
-      }
-      
-      const legacyGameData = await response.json();
-      console.log('[GameService] Received legacy game data:', legacyGameData);
-      
-      // Convert legacy format to new Category[] structure
-      const categories = convertLegacyGame(legacyGameData);
-      console.log('[GameService] Converted to categories:', categories);
-      
-      if (!socketRef.current) {
-        throw new Error('Socket not connected');
-      }
-      
-      // Reset game first
-      socketRef.current.emit('host:resetGame', { gameId: currentGameId });
-      
-      // Wait a moment for reset to complete
-      await new Promise(resolve => setTimeout(resolve, 100));
-      
-      // Extract categories for each round
-      const jeopardyCategories = categories.filter(c => c.id.startsWith('j-'));
-      const djCategories = categories.filter(c => c.id.startsWith('dj-'));
-      const fjCategories = categories.filter(c => c.id.startsWith('fj-'));
-      
-      // Store all categories in ref for later use
-      loadedGameCategoriesRef.current = {
-        jeopardy: jeopardyCategories,
-        doubleJeopardy: djCategories,
-        finalJeopardy: fjCategories
-      };
-      
-      console.log('[GameService] Stored categories - J:', jeopardyCategories.length, 'DJ:', djCategories.length, 'FJ:', fjCategories.length);
-      
-      // Load Jeopardy round categories
-      if (jeopardyCategories.length > 0) {
-        console.log('[GameService] Loading Jeopardy categories:', jeopardyCategories);
-        socketRef.current.emit('host:startRound', {
-          gameId: currentGameId,
-          round: 'JEOPARDY',
-          categories: jeopardyCategories
-        });
-      }
-      
-      console.log('[GameService] Game loaded successfully');
-    } catch (error) {
-      console.error('[GameService] Error loading game:', error);
-      throw error;
+    const response = await fetch(`/api/games/${gameId}`);
+    if (!response.ok) {
+      throw new Error(`Failed to fetch game: ${response.statusText}`);
     }
+    const legacyGameData = await response.json();
+    const categories = convertLegacyGame(legacyGameData);
+    const socket = socketRef.current;
+    if (!socket) {
+      throw new Error('Not connected to the game server');
+    }
+
+    const rounds = {
+      JEOPARDY: categories.filter(c => c.id.startsWith('j-')),
+      DOUBLE_JEOPARDY: categories.filter(c => c.id.startsWith('dj-')),
+      FINAL_JEOPARDY: categories.filter(c => c.id.startsWith('fj-'))
+    };
+    const title: string = legacyGameData.game_title || `Game ${gameId}`;
+
+    const result = await new Promise<{ ok: boolean; reason?: string; players?: number }>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('The game server did not answer')), 8000);
+      socket.emit('host:loadGame', { gameId: currentGameId, game: { id: gameId, title }, rounds }, (reply: { ok: boolean; reason?: string; players?: number }) => {
+        clearTimeout(timer);
+        resolve(reply);
+      });
+    });
+    if (!result?.ok) {
+      throw new Error(result?.reason || 'The game server could not load this game');
+    }
+
+    const kept = result.players ?? 0;
+    say(
+      kept > 0
+        ? `Loaded ${title}. ${kept} ${kept === 1 ? 'player stays' : 'players stay'} in, with scores reset to $0.`
+        : `Loaded ${title}. Players can join now.`,
+      'info'
+    );
   }, [currentGameId]);
 
   const endRound = useCallback(() => {
@@ -536,17 +486,14 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
 
   const continueFromRoundEnd = useCallback(() => {
     if (!socketRef.current) return;
-    
-    // Automatically start the next round based on current round
-    if (gameState.round === 'JEOPARDY') {
-      startDoubleJeopardy();
-    } else if (gameState.round === 'DOUBLE_JEOPARDY') {
-      startFinalJeopardy();
+    const next = nextRound(gameState);
+    if (next) {
+      startRound(next);
     } else {
-      // Fallback: just return to board
-      socketRef.current.emit('host:continueFromRoundEnd', { gameId: currentGameId });
+      // No round left (a loaded game without Double or Final Jeopardy!)
+      socketRef.current.emit('host:endGame', { gameId: currentGameId });
     }
-  }, [currentGameId, gameState.round, startDoubleJeopardy, startFinalJeopardy]);
+  }, [currentGameId, gameState, startRound]);
 
   const backToBoardFromRoundEnd = useCallback(() => {
     if (!socketRef.current) return;
@@ -621,7 +568,6 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
       revealPlayerFinal,
       setDailyDoubleConfig,
       resolveDailyDouble,
-      loadCategories,
       loadGameFromApi,
       endRound,
       continueFromRoundEnd,

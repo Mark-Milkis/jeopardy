@@ -33,24 +33,40 @@ function Banner({ tone, children }: { tone: 'ok' | 'bad'; children: React.ReactN
   );
 }
 
+/** A refusal from the server (name taken, wager out of range), shown inline until dismissed. */
+function NoticeLine({ children, onDismiss }: { children: React.ReactNode; onDismiss: () => void }) {
+  return (
+    <p role="alert" className="flex items-start justify-between gap-3 rounded-md border border-bad/60 bg-incorrect/20 px-3 py-2 text-[0.9375rem] leading-snug">
+      <span className="min-w-0">{children}</span>
+      <button type="button" onClick={onDismiss} className="shrink-0 cursor-pointer font-ui text-base font-bold uppercase tracking-[0.06em] underline underline-offset-4">
+        Dismiss
+      </button>
+    </p>
+  );
+}
+
 /* ---------- Money forms ---------- */
 
 function WagerForm({
   title,
+  badge,
   detail,
   max,
   min,
   value,
   onLock,
   locked,
+  lockedHint = 'Locked in. You can change it until the host moves on.',
 }: {
   title: string;
+  badge?: React.ReactNode;
   detail: React.ReactNode;
   max: number;
   min: number;
   value?: number;
   onLock: (n: number) => void;
   locked?: boolean;
+  lockedHint?: string;
 }) {
   const [draft, setDraft] = useState(value !== undefined && value !== null ? String(value) : max === 0 ? '0' : '');
   const uid = React.useId();
@@ -66,6 +82,7 @@ function WagerForm({
       }}
     >
       <div>
+        {badge}
         <Heading>{title}</Heading>
         <p className="mt-2 text-base leading-snug text-muted-foreground">{detail}</p>
       </div>
@@ -78,7 +95,7 @@ function WagerForm({
           <Input id={`${uid}-wager`} inputMode="numeric" value={draft} onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))} aria-invalid={!!msg} aria-describedby={`${uid}-msg`} className="h-14 pl-8 text-right font-display text-2xl" />
         </div>
         <p id={`${uid}-msg`} className={cn('min-h-5 text-[0.9375rem]', msg ? 'text-bad' : 'text-muted-foreground')}>
-          {msg ?? (locked ? 'Locked in. You can change it until the host moves on.' : '')}
+          {msg ?? (locked ? lockedHint : '')}
         </p>
       </div>
       {max > min && (
@@ -216,7 +233,7 @@ function OverView({ me }: { me: Player }) {
 /* ---------- Daily Double ---------- */
 
 function DailyDoubleView({ me }: { me: Player }) {
-  const { gameState: g } = useGame();
+  const { gameState: g, submitDailyDoubleWager } = useGame();
   const who = playerById(g, g.dailyDoublePlayerId);
   const found = findActive(g);
   const wagered = g.dailyDoubleWager !== null && g.dailyDoubleWager !== undefined;
@@ -227,19 +244,30 @@ function DailyDoubleView({ me }: { me: Player }) {
           Daily Double
         </Badge>
         <Heading>{who ? `${who.name} found it` : 'Daily Double'}</Heading>
-        <p className="text-base leading-snug text-muted-foreground">{who ? (wagered ? 'Listen to the clue. Only they answer.' : 'The host is setting their wager. You sit this one out.') : 'The host is choosing who found it.'}</p>
+        <p className="text-base leading-snug text-muted-foreground">{who ? (wagered ? 'Listen to the clue. Only they answer.' : 'They are choosing a wager. You sit this one out.') : 'The host is choosing who found it.'}</p>
       </Centered>
     );
   }
   if (!wagered) {
+    const sent = g.dailyDoubleSubmittedWager ?? null;
+    const max = ddMax(g, me);
     return (
-      <Centered>
-        <Badge variant="dd" className="self-start">
-          Daily Double
-        </Badge>
-        <Heading>You found it</Heading>
-        <p className="text-base leading-snug text-muted-foreground">Tell the host your wager. You can wager up to {usd(ddMax(g, me))}.</p>
-      </Centered>
+      <WagerForm
+        key={sent ?? 'new'}
+        badge={
+          <Badge variant="dd" className="mb-2">
+            Daily Double
+          </Badge>
+        }
+        title="You found it"
+        detail={`Score ${usd(me.score)}. Wager $5 to ${usd(max)}. The host shows the clue once your wager is locked.`}
+        min={5}
+        max={max}
+        value={sent ?? undefined}
+        locked={sent !== null}
+        lockedHint="Locked in. You can change it until the host shows the clue."
+        onLock={(n) => submitDailyDoubleWager(me.id, n)}
+      />
     );
   }
   return (
@@ -342,14 +370,7 @@ const PlayerView: React.FC = () => {
           <p className="-mt-2 text-base text-muted-foreground">
             {online} {online === 1 ? 'player' : 'players'} in the game
           </p>
-          {notice && (
-            <p role="alert" className="flex items-start justify-between gap-3 rounded-md border border-bad/60 bg-incorrect/20 px-3 py-2 text-[0.9375rem] leading-snug">
-              <span className="min-w-0">{notice}</span>
-              <button type="button" onClick={dismissNotice} className="shrink-0 cursor-pointer font-ui text-base font-bold uppercase tracking-[0.06em] underline underline-offset-4">
-                Dismiss
-              </button>
-            </p>
-          )}
+          {notice && <NoticeLine onDismiss={dismissNotice}>{notice}</NoticeLine>}
           <form
             className="space-y-3"
             onSubmit={(e) => {
@@ -485,6 +506,11 @@ const PlayerView: React.FC = () => {
           {usd(player.score)}
         </span>
       </header>
+      {notice && (
+        <div className="shrink-0 px-4 pt-3">
+          <NoticeLine onDismiss={dismissNotice}>{notice}</NoticeLine>
+        </div>
+      )}
       {view}
     </div>
   );

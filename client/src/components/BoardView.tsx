@@ -65,7 +65,7 @@ const BoardView: React.FC = () => {
         if (active && dd && wager !== null && wager !== undefined) {
           main = <ClueScreen category={active.category.title} label={`Daily Double · ${usd(wager)}`} text={active.clue.question} media={active.clue.media} answering={dd.name} />;
         } else {
-          main = <DailyDoubleScreen caption={dd ? `${dd.name} · wagering` : undefined} />;
+          main = <DailyDoubleScreen caption={dd ? `${dd.name} · ${g.dailyDoubleSubmittedWager != null ? 'wager locked' : 'wagering'}` : undefined} />;
         }
         strip = showScores;
         break;

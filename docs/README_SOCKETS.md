@@ -27,7 +27,8 @@ The server maintains game state in memory and broadcasts updates to all connecte
 **Player Actions:**
 - `game:join` - Join a game room (with optional playerName)
 - `player:buzz` - Player attempts to buzz in
-- `player:submitWager` - Submit Daily Double or Final Jeopardy wager
+- `player:submitWager` - Submit a Final Jeopardy wager
+- `player:submitDailyDoubleWager` - `{ gameId, playerId, amount }`, optional ack. Daily Double wager from the player's own device. Accepted only in the `DAILY_DOUBLE` phase, from the player the host picked, before the clue is shown; `amount` is a whole number from $5 to the larger of the player's score and $1,000 ($2,000 in Double Jeopardy!). Stored as `dailyDoubleSubmittedWager` until the host shows the clue. Rejections reply `{ ok: false, reason, min, max }` and emit `player:dailyDoubleWagerRejected`.
 - `player:submitFinalAnswer` - Submit Final Jeopardy answer
 
 **Host Actions:**
@@ -52,6 +53,7 @@ The server maintains game state in memory and broadcasts updates to all connecte
 - `player:joined` - Confirmation of player joining with assigned ID
 - `player:earlyBuzz` - Notification of early buzz penalty
 - `player:lockedOut` - Notification of lockout status
+- `player:dailyDoubleWagerRejected` - `{ reason, min, max }` when a Daily Double wager is refused
 
 ### Game State Structure
 
@@ -206,9 +208,11 @@ Current implementation uses in-memory state. For production:
 ### Daily Double Flow
 
 1. Host clicks DD clue → `host:openClue` (phase becomes DAILY_DOUBLE)
-2. Host selects player and enters wager → `host:setDailyDoubleConfig`
-3. Player answers, host judges → `host:resolveDailyDouble(true/false)`
-4. Score updated, return to BOARD
+2. Host selects the player → `host:setDailyDoubleConfig({ playerId, wager: null })`
+3. Player locks a wager on their phone → `player:submitDailyDoubleWager` (or the host enters it if the phone is offline)
+4. Host shows the clue with that wager → `host:setDailyDoubleConfig({ playerId, wager })`
+5. Player answers, host judges → `host:resolveDailyDouble(true/false)`
+6. Score updated, return to BOARD
 
 ### Final Jeopardy Flow
 

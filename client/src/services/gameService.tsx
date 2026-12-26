@@ -7,14 +7,16 @@ interface GameContextType {
   gameState: GameState;
   isConnected: boolean;
   currentPlayerId: string | null;
-  // Last server-side refusal (name taken, player not found...). Screens show it inline instead of an alert.
+  // Last server-side refusal (name taken, player not found...) or host info. Screens show it inline instead of an alert.
   notice: string | null;
+  noticeTone: 'error' | 'info';
   dismissNotice: () => void;
   // Player Actions
   joinGame: (name: string, gameId?: string) => void;
   rejoinAs: (playerId: string, gameId?: string) => void;
   buzz: (playerId: string) => void;
-  submitWager: (playerId: string, amount: number) => void;
+  submitWager: (playerId: string, amount: number) => void; // Final Jeopardy wager
+  submitDailyDoubleWager: (playerId: string, amount: number) => void; // Daily Double wager from the player's device
   submitFinalAnswer: (playerId: string, answer: string) => void;
   // Host Actions
   openClue: (clueId: string) => void;
@@ -124,7 +126,13 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
 
   const [isConnected, setIsConnected] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<'error' | 'info'>('error');
   const dismissNotice = useCallback(() => setNotice(null), []);
+  // Setters are stable, so the socket listeners registered once below can call this safely
+  const say = (text: string, tone: 'error' | 'info' = 'error') => {
+    setNotice(text);
+    setNoticeTone(tone);
+  };
   const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(() => {
     // Try to restore player ID from localStorage on mount
     return localStorage.getItem(STORAGE_KEYS.PLAYER_ID) || null;
@@ -229,6 +237,7 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     socket.on('player:joined', ({ playerId, player }) => {
       console.log('Player joined:', player);
       setCurrentPlayerId(playerId);
+      setNotice(null);
       // Store player session in localStorage
       localStorage.setItem(STORAGE_KEYS.PLAYER_ID, playerId);
       localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, player.name);
@@ -265,25 +274,30 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
     // Join failed notification
     socket.on('player:joinFailed', ({ reason }) => {
       console.error('Failed to join game:', reason);
-      setNotice(`Could not join: ${reason}`);
+      say(`Could not join: ${reason}`);
     });
     
     // Rejoin failed notification
     socket.on('player:rejoinFailed', ({ reason }) => {
       console.error('Failed to rejoin as player:', reason);
-      setNotice(`Could not rejoin: ${reason}`);
+      say(`Could not rejoin: ${reason}`);
+    });
+
+    // Daily Double wager refused by the server (out of range, or the host already showed the clue)
+    socket.on('player:dailyDoubleWagerRejected', ({ reason }) => {
+      say(`Wager not accepted. ${reason}`);
     });
     
     // Host add player failed
     socket.on('host:addPlayerFailed', ({ reason }) => {
       console.error('Failed to add player:', reason);
-      setNotice(`Could not add the player: ${reason}`);
+      say(`Could not add the player: ${reason}`);
     });
     
     // Host rename player failed
     socket.on('host:renamePlayerFailed', ({ playerId, reason }) => {
       console.error('Failed to rename player:', playerId, reason);
-      setNotice(`Could not rename the player: ${reason}`);
+      say(`Could not rename the player: ${reason}`);
     });
 
     return () => {
@@ -322,6 +336,11 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
   const submitWager = useCallback((playerId: string, amount: number) => {
     if (!socketRef.current) return;
     socketRef.current.emit('player:submitWager', { gameId: currentGameId, playerId, amount });
+  }, [currentGameId]);
+
+  const submitDailyDoubleWager = useCallback((playerId: string, amount: number) => {
+    if (!socketRef.current) return;
+    socketRef.current.emit('player:submitDailyDoubleWager', { gameId: currentGameId, playerId, amount });
   }, [currentGameId]);
 
   const submitFinalAnswer = useCallback((playerId: string, answer: string) => {
@@ -570,12 +589,14 @@ export const GameProvider = ({ children }: PropsWithChildren<{}>) => {
       gameState,
       isConnected,
       notice,
+      noticeTone,
       dismissNotice,
       currentPlayerId,
       joinGame,
       rejoinAs,
       buzz,
       submitWager,
+      submitDailyDoubleWager,
       submitFinalAnswer,
       openClue,
       closeClue,

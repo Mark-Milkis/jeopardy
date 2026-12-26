@@ -30,7 +30,8 @@ npm run dev
 ```javascript
 socket.emit('game:join', { gameId, playerName })
 socket.emit('player:buzz', { gameId, playerId })
-socket.emit('player:submitWager', { gameId, playerId, amount })
+socket.emit('player:submitWager', { gameId, playerId, amount }) // Final Jeopardy
+socket.emit('player:submitDailyDoubleWager', { gameId, playerId, amount }, ack) // ack({ ok, amount } | { ok: false, reason, min, max })
 socket.emit('player:submitFinalAnswer', { gameId, playerId, answer })
 ```
 
@@ -68,9 +69,9 @@ socket.on('player:earlyBuzz', ({ playerId, penaltyDuration }) => { ... })
 
 ### 3. Daily Double
 1. Host clicks DD clue (yellow indicator)
-2. Host selects player and enters wager
-3. Host confirms → `host:setDailyDoubleConfig`
-4. Host reads question
+2. Host selects the player → `host:setDailyDoubleConfig({ playerId, wager: null })`
+3. Player locks a wager on their phone → `player:submitDailyDoubleWager` ($5 to the larger of their score and $1,000, or $2,000 in Double Jeopardy!). If their phone is offline, the host enters it instead.
+4. Host shows the clue → `host:setDailyDoubleConfig({ playerId, wager })`
 5. Host judges → `host:resolveDailyDouble(correct)`
 
 ### 4. Final Jeopardy

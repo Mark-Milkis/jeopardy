@@ -13,6 +13,12 @@ const BUZZ_ARBITRATION_WINDOW_MS = 50;  // Collect buzzes for this long before p
 const EARLY_BUZZ_TOLERANCE_MS = 50;     // Grace period to avoid false penalties from clock drift
 const BUZZ_TIMESTAMP_MAX_SKEW_MS = 500; // Anti-cheat: reject client timestamps this far off server time
 
+// Daily Double wager limits: $5 up to the player's score, or the round's top clue value if that is more
+const DAILY_DOUBLE_MIN_WAGER = 5;
+function dailyDoubleMaxWager(game, player) {
+  return Math.max(player.score, game.round === 'DOUBLE_JEOPARDY' ? 2000 : 1000);
+}
+
 // Enums matching frontend types
 const GamePhase = {
   BOARD: 'BOARD',
@@ -46,7 +52,8 @@ function createDefaultGameState(gameId = 'default') {
     lastBuzzTime: 0,
     earlyBuzzPenaltyDuration: 3000,
     dailyDoublePlayerId: null,
-    dailyDoubleWager: null,
+    dailyDoubleWager: null,          // Confirmed wager; the clue shows once this is set
+    dailyDoubleSubmittedWager: null, // Wager the player locked on their own device, waiting for the host to show the clue
     showScoresOnBoard: false, // Host setting: show the score strip on the audience board
     showControl: true,        // Host setting: show who has control of the board
     controlPlayerId: null,    // Last player to answer correctly (picks the next clue)
@@ -292,6 +299,44 @@ module.exports = function(io) {
       }
     });
     
+    /**
+     * Daily Double wager from the player's own device.
+     *   emit('player:submitDailyDoubleWager', { gameId, playerId, amount }, ack?)
+     * Accepted only while the game is in DAILY_DOUBLE, from the player the host picked, before the host shows the clue.
+     * `amount` must be a whole number from $5 to max(player score, $1,000 in Jeopardy! or $2,000 in Double Jeopardy!).
+     * The player can resend to change it. On success the server stores it as `dailyDoubleSubmittedWager` and broadcasts;
+     * the host then shows the clue with host:setDailyDoubleConfig, which sets `dailyDoubleWager`.
+     * Result: ack({ ok: true, amount }) or ack({ ok: false, reason, min, max }); a rejection is also emitted to the
+     * sender as 'player:dailyDoubleWagerRejected' { reason, min, max }.
+     */
+    socket.on('player:submitDailyDoubleWager', ({ gameId, playerId, amount } = {}, ack) => {
+      const game = getGame(gameId);
+      const player = game.players.find(p => p.id === playerId);
+      const reply = typeof ack === 'function' ? ack : () => {};
+      const reject = (reason, max) => {
+        const result = { ok: false, reason, min: DAILY_DOUBLE_MIN_WAGER, max };
+        reply(result);
+        socket.emit('player:dailyDoubleWagerRejected', { reason, min: result.min, max });
+      };
+
+      if (!player) return reject('Player not found.', null);
+      const max = dailyDoubleMaxWager(game, player);
+      if (game.phase !== GamePhase.DAILY_DOUBLE || game.dailyDoublePlayerId !== playerId) {
+        return reject('There is no Daily Double waiting for your wager.', max);
+      }
+      if (game.dailyDoubleWager !== null && game.dailyDoubleWager !== undefined) {
+        return reject('The host has already shown the clue.', max);
+      }
+      if (!Number.isInteger(amount) || amount < DAILY_DOUBLE_MIN_WAGER || amount > max) {
+        return reject(`Wager a whole number of dollars from $${DAILY_DOUBLE_MIN_WAGER} to $${max.toLocaleString('en-US')}.`, max);
+      }
+
+      game.dailyDoubleSubmittedWager = amount;
+      reply({ ok: true, amount });
+      console.log(`Daily Double wager from ${player.name}: ${amount}`);
+      broadcastGameState(io, gameId);
+    });
+
     socket.on('player:submitFinalAnswer', ({ gameId, playerId, answer }) => {
       const game = getGame(gameId);
       const player = game.players.find(p => p.id === playerId);
@@ -335,6 +380,7 @@ module.exports = function(io) {
       game.activePlayerId = null;
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
+      game.dailyDoubleSubmittedWager = null;
       game.missedPlayerIds = [];
       game.armTimestamp = null;
       game.pendingWinner = null;
@@ -366,6 +412,7 @@ module.exports = function(io) {
       game.activePlayerId = null;
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
+      game.dailyDoubleSubmittedWager = null;
       game.armTimestamp = null;
       game.pendingWinner = null;
 
@@ -521,6 +568,9 @@ module.exports = function(io) {
       game.activeClueId = null;
       game.buzzersOpen = false;
       game.activePlayerId = null;
+      game.dailyDoublePlayerId = null;
+      game.dailyDoubleWager = null;
+      game.dailyDoubleSubmittedWager = null;
       
       game.players.forEach(p => {
         p.buzzerStatus = BuzzerStatus.IDLE;
@@ -541,6 +591,7 @@ module.exports = function(io) {
       game.activePlayerId = null;
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
+      game.dailyDoubleSubmittedWager = null;
       game.missedPlayerIds = [];
       game.armTimestamp = null;
       game.pendingWinner = null;
@@ -553,8 +604,11 @@ module.exports = function(io) {
       broadcastGameState(io, gameId);
     });
 
+    // Host picks the Daily Double player (wager null), then shows the clue with the confirmed wager. A wager the
+    // player submitted from their device belongs to that player only, so picking someone else discards it.
     socket.on('host:setDailyDoubleConfig', ({ gameId, playerId, wager }) => {
       const game = getGame(gameId);
+      if (playerId !== game.dailyDoublePlayerId) game.dailyDoubleSubmittedWager = null;
       game.dailyDoublePlayerId = playerId;
       game.dailyDoubleWager = wager;
       broadcastGameState(io, gameId);
@@ -587,6 +641,7 @@ module.exports = function(io) {
       game.activeClueId = null;
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
+      game.dailyDoubleSubmittedWager = null;
       
       broadcastGameState(io, gameId);
     });
@@ -602,6 +657,7 @@ module.exports = function(io) {
       game.activePlayerId = null;
       game.dailyDoublePlayerId = null;
       game.dailyDoubleWager = null;
+      game.dailyDoubleSubmittedWager = null;
       game.controlPlayerId = null;
       game.missedPlayerIds = [];
       

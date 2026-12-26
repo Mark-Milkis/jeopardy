@@ -18,7 +18,7 @@ type SheetName = 'scores' | 'menu' | null;
  * and the current step in a column beside it. Both drive the same game through the same panels.
  */
 const HostView: React.FC = () => {
-  const { gameState: g, armBuzzers, notice, dismissNotice } = useGame();
+  const { gameState: g, armBuzzers, notice, noticeTone, dismissNotice } = useGame();
   const wide = useMediaQuery('(min-width: 1024px)');
   const [root, setRoot] = React.useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = React.useState<SheetName>(null);
@@ -82,7 +82,7 @@ const HostView: React.FC = () => {
         <HostBar wide={wide} onMenu={() => setSheet('menu')} />
         {notice && sheet !== 'scores' && (
           <div className="shrink-0 border-b px-3 py-2">
-            <Notice tone="error" onDismiss={dismissNotice}>
+            <Notice tone={noticeTone} onDismiss={dismissNotice}>
               {notice}
             </Notice>
           </div>

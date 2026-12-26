@@ -107,7 +107,7 @@ function PlayerRow({ p, rank, isControl }: { p: Player; rank?: number; isControl
 
 /** Every player, any number of them: search past six, join order or score order, quick corrections, rename, remove, add. */
 export function ScoresSheet({ open, onOpenChange, container }: SheetProps) {
-  const { gameState: g, addPlayer, notice, dismissNotice } = useGame();
+  const { gameState: g, addPlayer, notice, noticeTone, dismissNotice } = useGame();
   const [order, setOrder] = React.useState<'join' | 'score'>('join');
   const [query, setQuery] = React.useState('');
   const [name, setName] = React.useState('');
@@ -119,7 +119,7 @@ export function ScoresSheet({ open, onOpenChange, container }: SheetProps) {
     <Sheet open={open} onOpenChange={onOpenChange} container={container} title="Players and scores" description={`${n} ${n === 1 ? 'player' : 'players'}. Correct a score by $100, rename a player or remove one.`}>
       <div className="space-y-3 p-3">
         {notice && (
-          <Notice tone="error" onDismiss={dismissNotice}>
+          <Notice tone={noticeTone} onDismiss={dismissNotice}>
             {notice}
           </Notice>
         )}

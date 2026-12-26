@@ -234,6 +234,8 @@ export function DailyDoubleView() {
   const step = player ? ddStep(g) : 'select';
   const [pick, setPick] = React.useState<string | null>(g.dailyDoublePlayerId ?? g.controlPlayerId ?? g.players[0]?.id ?? null);
   const [draft, setDraft] = React.useState(g.dailyDoubleWager != null ? String(g.dailyDoubleWager) : '');
+  // The host types the wager: chosen with "Enter wager for them", or forced when the player's device is offline
+  const [manual, setManual] = React.useState(false);
   const uid = React.useId();
 
   if (!found) return null;
@@ -247,7 +249,7 @@ export function DailyDoubleView() {
           <div>
             <Badge variant="dd">Daily Double</Badge>
             <h2 className="mt-2 font-display text-3xl uppercase leading-none text-gold-bright text-shadow-hard">Who found it?</h2>
-            <p className="mt-2 text-base leading-snug text-muted-foreground">Only that player answers, and they set the wager. The player in control is selected.</p>
+            <p className="mt-2 text-base leading-snug text-muted-foreground">Only that player answers. They enter their wager on their phone. The player in control is selected.</p>
           </div>
           <PlayerPicker g={g} value={pick} onChange={setPick} />
         </Body>
@@ -277,6 +279,20 @@ export function DailyDoubleView() {
   const wager = g.dailyDoubleWager ?? 0;
 
   if (step === 'wager') {
+    const sent = g.dailyDoubleSubmittedWager ?? null;
+    const online = player.isConnected !== false;
+    const typing = manual || !online;
+    const others = (
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" onClick={() => setDailyDoubleConfig(null, null)}>
+          Change player
+        </Button>
+        <Button variant="outline-destructive" onClick={skipClue}>
+          Skip clue
+        </Button>
+      </div>
+    );
+    const label = 'font-ui text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-muted-foreground';
     return (
       <>
         <Body>
@@ -284,46 +300,109 @@ export function DailyDoubleView() {
             <Badge variant="dd">Daily Double</Badge>
             <h2 className="mt-2 font-display text-3xl uppercase leading-[1.05] text-gold-bright text-shadow-hard [overflow-wrap:anywhere]">{player.name}</h2>
             <p className="mt-2 text-base leading-snug text-muted-foreground">
-              Score {usd(player.score)}. Can wager up to <strong className="text-foreground">{usd(max)}</strong>. The clue stays hidden from the audience until you show it.
+              Score {usd(player.score)}. Can wager $5 to <strong className="text-foreground">{usd(max)}</strong>. The clue stays hidden from the audience until you show it.
             </p>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`${uid}-wager`}>Wager</Label>
-            <div className="relative">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-display text-xl text-muted-foreground" aria-hidden>
-                $
-              </span>
-              <Input id={`${uid}-wager`} inputMode="numeric" value={draft} onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))} aria-invalid={!!error} aria-describedby={`${uid}-msg`} className="h-14 pl-8 text-right font-display text-2xl" />
-            </div>
-            <p id={`${uid}-msg`} className={cn('min-h-5 text-[0.9375rem]', error ? 'text-bad' : 'text-muted-foreground')}>
-              {error ?? `Between $5 and ${usd(max)}.`}
-            </p>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <Button variant="outline" onClick={() => setDraft('5')}>
-              Min
-            </Button>
-            <Button variant="outline" onClick={() => setDraft(String(half))}>
-              Half
-            </Button>
-            <Button variant="outline" onClick={() => setDraft(String(max))}>
-              All in
-            </Button>
-          </div>
+          {!typing && sent !== null && (
+            <section className="rounded-md border-2 border-primary bg-studio-800 p-4" aria-label="Wager from their phone">
+              <p className="flex items-center justify-between gap-3">
+                <span className={label}>Locked on their phone</span>
+                <Badge variant="ok">
+                  <CheckIcon aria-hidden /> Locked
+                </Badge>
+              </p>
+              <p className="mt-2 font-display text-5xl leading-none text-gold-bright text-shadow-hard" aria-live="polite">
+                {usd(sent)}
+              </p>
+              <p className="mt-2 text-[0.9375rem] leading-snug text-muted-foreground">They can change it until you show the clue.</p>
+            </section>
+          )}
+          {!typing && sent === null && (
+            <section className="rounded-md border bg-studio-900 p-4" aria-label="Waiting for their wager">
+              <p className="flex items-center justify-between gap-3">
+                <span className={label}>Waiting for their phone</span>
+                <Badge variant="wait">Waiting</Badge>
+              </p>
+              <p className="mt-2 text-base leading-snug" aria-live="polite">
+                <span className="font-semibold">{player.name}</span> is entering a wager on their phone. It shows here as soon as they lock it.
+              </p>
+            </section>
+          )}
+          {typing && (
+            <>
+              {online ? (
+                <p className="text-[0.9375rem] leading-snug text-muted-foreground">
+                  Ask for the wager and enter it here. This replaces anything sent from their phone{sent !== null ? ` (${usd(sent)} is locked there now)` : ''}.
+                </p>
+              ) : (
+                <p className="flex flex-wrap items-center gap-2">
+                  <Badge variant="warn">Offline</Badge>
+                  <span className="text-[0.9375rem] leading-snug text-muted-foreground">Their phone is not connected. Ask for the wager and enter it here.</span>
+                </p>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor={`${uid}-wager`}>Wager</Label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-display text-xl text-muted-foreground" aria-hidden>
+                    $
+                  </span>
+                  <Input id={`${uid}-wager`} inputMode="numeric" value={draft} onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))} aria-invalid={!!error} aria-describedby={`${uid}-msg`} className="h-14 pl-8 text-right font-display text-2xl" />
+                </div>
+                <p id={`${uid}-msg`} className={cn('min-h-5 text-[0.9375rem]', error ? 'text-bad' : 'text-muted-foreground')}>
+                  {error ?? `Between $5 and ${usd(max)}.`}
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <Button variant="outline" onClick={() => setDraft('5')}>
+                  Min
+                </Button>
+                <Button variant="outline" onClick={() => setDraft(String(half))}>
+                  Half
+                </Button>
+                <Button variant="outline" onClick={() => setDraft(String(max))}>
+                  All in
+                </Button>
+              </div>
+            </>
+          )}
         </Body>
-        <ActionBar>
-          <Button size="xl" className="w-full" disabled={invalid} onClick={() => setDailyDoubleConfig(player.id, n)}>
-            Show clue
-          </Button>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" onClick={() => setDailyDoubleConfig(null, null)}>
-              Change player
+        {typing ? (
+          <ActionBar>
+            <Button size="xl" className="w-full" disabled={invalid} onClick={() => setDailyDoubleConfig(player.id, n)}>
+              {invalid ? 'Show clue' : `Show clue · ${usd(n)}`}
             </Button>
-            <Button variant="outline-destructive" onClick={skipClue}>
-              Skip clue
+            {others}
+            {online && (
+              <Button variant="ghost" className="w-full" onClick={() => setManual(false)}>
+                Wait for their phone instead
+              </Button>
+            )}
+          </ActionBar>
+        ) : sent !== null ? (
+          <ActionBar>
+            <Button size="xl" className="w-full" onClick={() => setDailyDoubleConfig(player.id, sent)}>
+              Show clue · {usd(sent)}
             </Button>
-          </div>
-        </ActionBar>
+            {others}
+            <Button
+              variant="ghost"
+              className="w-full"
+              onClick={() => {
+                setDraft(String(sent));
+                setManual(true);
+              }}
+            >
+              Enter a different wager
+            </Button>
+          </ActionBar>
+        ) : (
+          <ActionBar note="If their phone is not working, ask for the wager and enter it yourself.">
+            <Button size="xl" variant="outline" className="w-full" onClick={() => setManual(true)}>
+              Enter wager for them
+            </Button>
+            {others}
+          </ActionBar>
+        )}
       </>
     );
   }

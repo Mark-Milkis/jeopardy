@@ -63,7 +63,8 @@ export interface GameState {
   lastBuzzTime: number;
   earlyBuzzPenaltyDuration: number; // Duration in ms to lock out early buzzers
   dailyDoublePlayerId?: string | null;
-  dailyDoubleWager?: number | null;
+  dailyDoubleWager?: number | null; // Confirmed by the host; the clue shows once this is set
+  dailyDoubleSubmittedWager?: number | null; // Locked by the player on their device ('player:submitDailyDoubleWager'), waiting for the host
   showScoresOnBoard?: boolean; // Host setting: scores on the audience board (default off)
   showControl?: boolean; // Host setting: show who has control of the board (default on)
   controlPlayerId?: string | null; // Last player to answer correctly

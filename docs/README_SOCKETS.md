@@ -44,8 +44,8 @@ The server maintains game state in memory and broadcasts updates to all connecte
 - `host:skipClue` - Skip clue without awarding points
 - `host:setDailyDoubleConfig` - Set Daily Double player and wager
 - `host:resolveDailyDouble` - Resolve Daily Double outcome
-- `host:startRound` - Start a round. With `categories` it is a sample or custom round (and drops any loaded game); without them the server uses the loaded game's categories for that round
-- `host:loadGame` - Load a library game `{ gameId, game: { id, title }, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } }` (each a `Category[]`), with an optional ack `({ ok, players, round } | { ok: false, reason })`. A new game in the same room: players stay with scores reset to $0, board settings stay. The server keeps every round, sets `loadedGame` `{ id, title, rounds }` (category counts) in the state and starts the first round that has categories, so a host refresh keeps Double Jeopardy! and Final Jeopardy!
+- `host:startRound` - Start a round. With `categories` it is a sample or custom round (and drops any loaded game); without them the server uses the loaded game's categories for that round. It puts the round's first picker in control (`controlPlayerId`), as on the show: a random player in Jeopardy!, the lowest score in Double Jeopardy! (a tie goes to the player listed first), nobody in Final Jeopardy! or when there are no players
+- `host:loadGame` - Load a library game `{ gameId, game: { id, title }, rounds: { JEOPARDY, DOUBLE_JEOPARDY, FINAL_JEOPARDY } }` (each a `Category[]`), with an optional ack `({ ok, players, round } | { ok: false, reason })`. A new game in the same room: players stay with scores reset to $0, board settings stay. The server keeps every round, sets `loadedGame` `{ id, title, rounds }` (category counts) in the state and starts the first round that has categories, with its first picker in control as for `host:startRound`, so a host refresh keeps Double Jeopardy! and Final Jeopardy!
 - `host:endRound` - End the current round and show the round-end screen
 - `host:continueFromRoundEnd` - Back to board: from the round-end screen only, reopen the current round's board (played clues stay played)
 - `host:setFinalRevealPhase` - Enter Final Jeopardy reveal mode
@@ -73,6 +73,7 @@ The server maintains game state in memory and broadcasts updates to all connecte
   activeClueId: string | null
   buzzersOpen: boolean
   activePlayerId: string | null
+  controlPlayerId: string | null  // who picks the next clue: the round's first picker, then the last correct answerer
   players: Player[]
   lastBuzzTime: number
   earlyBuzzPenaltyDuration: number
@@ -103,9 +104,10 @@ The host's sockets get the whole state. Every other socket in the room (players 
 - A clue is reduced to `{ id, categoryId, value, isCompleted }`. Its `question` and `media` are added only while it is the open clue, and a Daily Double's only after the host has shown it, once the wager is set.
 - `isDailyDouble` is sent only for the open clue, so the board does not reveal where the Daily Doubles are.
 - `answer` and `tripleStumper` are never sent. The Final Jeopardy! response is not sent either: phones show what each player wrote, not the correct response.
+- A player's Final Jeopardy! `wager` and `finalAnswer` are sent only to that player and the host until the host's reveal shows them: the Final reveal step (`host:setFinalRevealPhase`) with that player featured (`host:revealPlayerFinal`), or once the player has been judged. Everyone else, boards and other phones, gets `finalWagerLocked` and `finalAnswerLocked` (`true` once entered, omitted before) instead, so a "submitted" indicator works without the value. When the game ends the entries are withheld again. A player who reloads is sent their own entries again.
 - Players' socket IDs are removed.
 
-This applies to every room, TV or phones-only. A player's phone sees a clue only while it is being read.
+This applies to every room, TV or phones-only. A player's phone sees a clue only while it is being read, and nobody sees another player's Final wager or response before it is revealed.
 
 ## Frontend Integration
 

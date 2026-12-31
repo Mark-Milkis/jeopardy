@@ -4,6 +4,7 @@ import { ZapIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 import type { Boosts, Player } from '@/types';
 import { Sheet } from './sheet';
 
@@ -12,20 +13,35 @@ export function BoostMark() {
 }
 
 const headStarts = [0, 500, 1000, 2000] as const;
+const lockouts = [null, 2000, 1000, 500, 0] as const;
+const lockoutLabel = (ms: number) => ms === 0 ? 'Off' : `${ms / 1000} s`;
 const costs = ['full', 'half', 'free', 'floor'] as const;
 const costLabels = { full: 'Full value', half: 'Half value', free: 'No loss', floor: 'Stop at $0' };
 const selectStyle = 'h-11 min-w-0 rounded-md border-2 border-input bg-field px-2 text-base text-foreground focus-visible:outline-ring';
 
-export function BoostControls({ player, update }: { player: Player; update: (id: string, changes: Boosts) => void }) {
+export function BoostControls({ player, roomLockoutMs, update }: {
+  player: Player;
+  roomLockoutMs: number;
+  update: (id: string, changes: Boosts) => void;
+}) {
   const { id, boosts } = player;
   const uid = React.useId();
   return (
     <fieldset aria-label={`Boosts for ${player.name}`} className="min-w-0 space-y-1">
-      <div className="grid grid-cols-[1fr_minmax(7.5rem,1fr)] items-center gap-2">
+      <div className="grid grid-cols-[1fr_minmax(8.75rem,1fr)] items-center gap-2">
         <Label htmlFor={`${uid}-start`}>Head start</Label>
         <select id={`${uid}-start`} className={selectStyle} value={boosts?.headStartMs ?? 0}
           onChange={e => update(id, { headStartMs: headStarts[e.target.selectedIndex] })}>
           {headStarts.map(ms => <option key={ms} value={ms}>{ms ? `${ms / 1000} s` : 'None'}</option>)}
+        </select>
+        <Label htmlFor={`${uid}-lockout`}>Early-press lockout</Label>
+        <select id={`${uid}-lockout`} className={selectStyle} value={boosts?.lockoutMs ?? 'standard'}
+          onChange={e => update(id, { lockoutMs: lockouts[e.target.selectedIndex] })}>
+          {lockouts.map(ms => (
+            <option key={ms ?? 'standard'} value={ms ?? 'standard'}>
+              {ms === null ? `Standard ${lockoutLabel(roomLockoutMs)}` : lockoutLabel(ms)}
+            </option>
+          ))}
         </select>
         <Label htmlFor={`${uid}-cost`}>Wrong answers</Label>
         <select id={`${uid}-cost`} className={selectStyle} value={boosts?.wrongAnswer ?? 'full'}
@@ -34,11 +50,6 @@ export function BoostControls({ player, update }: { player: Player; update: (id:
         </select>
       </div>
       <p className="text-sm text-muted-foreground">Wagers always count in full.</p>
-      <Label className="min-h-11 cursor-pointer justify-between text-foreground">
-        Short lockout
-        <span className="ml-auto text-muted-foreground">0.5 s</span>
-        <Switch aria-label="Short lockout" checked={!!boosts?.shortLockout} onCheckedChange={shortLockout => update(id, { shortLockout })} />
-      </Label>
       <Label className="min-h-11 cursor-pointer justify-between text-foreground">
         First-letter hint
         <Switch aria-label="First-letter hint" checked={!!boosts?.hint} onCheckedChange={hint => update(id, { hint })} />
@@ -60,7 +71,8 @@ export function ResponseHint({ text }: { text?: string }) {
 function explain(b: Boosts) {
   return [
     b.headStartMs && `Buzzer opens ${b.headStartMs / 1000} s early.`,
-    b.shortLockout && 'Early presses cost at most 0.5 s.',
+    b.lockoutMs === 0 ? 'Early presses are ignored. Tap again on green.' :
+      b.lockoutMs != null && `Early presses lock this buzzer for ${lockoutLabel(b.lockoutMs)}.`,
     b.wrongAnswer === 'half' && 'Misses cost half the clue value.',
     b.wrongAnswer === 'free' && 'Misses cost nothing.',
     b.wrongAnswer === 'floor' && 'Misses stop at $0. No loss if already below $0.',
@@ -74,8 +86,8 @@ export function PhoneBoosts({ me, players, container }: { me: Player; players: P
   if (!boosted.length) return null;
   return (
     <>
-      <Button variant="ghost" className="ml-auto gap-1 px-2 text-gold-bright" onClick={() => setOpen(true)}>
-        {me.boosts && <BoostMark />} Boosts
+      <Button variant="ghost" className={cn('ml-auto gap-1 px-2', me.boosts ? 'text-gold-bright' : 'text-sm text-muted-foreground')} onClick={() => setOpen(true)}>
+        {me.boosts ? <><BoostMark /> Boosts</> : 'Room boosts'}
       </Button>
       <Sheet open={open} onOpenChange={setOpen} container={container} title="Player boosts" description="Wagers always count in full.">
         <ul className="divide-y">

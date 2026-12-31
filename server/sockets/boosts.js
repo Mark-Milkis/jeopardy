@@ -1,6 +1,6 @@
 const choices = {
   headStartMs: [0, 500, 1000, 2000],
-  shortLockout: [false, true],
+  lockoutMs: [null, 2000, 1000, 500, 0],
   wrongAnswer: ['full', 'half', 'free', 'floor'],
   hint: [false, true]
 };
@@ -32,10 +32,12 @@ function responseHint(answer) {
   if (typeof answer !== 'string' || answer === '[Missing answer]') return;
   let text = answer.normalize('NFC').replace(/<[^>]*>/g, '');
   while (/\([^()]*\)/.test(text)) text = text.replace(/\([^()]*\)/g, ' ');
-  const primary = text.split(/\s+or\s+|[;/|]/i, 1)[0]
+  // Archive alternatives usually sit in parentheses. A bare "or" or slash may be part of a title or name.
+  const primary = text.split(/[;|]/, 1)[0]
     .replace(/^[^\p{L}\p{N}]+/u, '')
     .replace(/^(?:what|who|where)(?:\s+(?:is|are|was|were)|['’]s)\s+/i, '')
-    .replace(/^[^\p{L}\p{N}]*(?:an?|the)\s+/iu, '');
+    .replace(/^[^\p{L}\p{N}]*(?:an?|the)\s+/iu, '')
+    .replace(/['’/]/g, '');
   const words = primary.match(/[\p{L}\p{N}]+/gu);
   if (!words) return;
   return words.map((word, i) => Array.from(word, (ch, j) =>

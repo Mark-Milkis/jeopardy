@@ -170,7 +170,7 @@ function Settings({ seat, update, updateBoosts }: Pick<SeatProps, 'seat' | 'upda
             {player && (
               <div className="space-y-2 border-b pb-3">
                 <h3 className="font-bold">Boosts apply immediately</h3>
-                <BoostControls player={player} update={updateBoosts} />
+                <BoostControls player={player} roomLockoutMs={gameState.earlyBuzzPenaltyDuration} update={updateBoosts} />
               </div>
             )}
             {fields.map(([key, label, max]) => (

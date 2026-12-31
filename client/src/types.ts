@@ -18,7 +18,7 @@ export enum BuzzerStatus {
 
 export interface Boosts {
   headStartMs?: 0 | 500 | 1000 | 2000;
-  shortLockout?: boolean;
+  lockoutMs?: null | 2000 | 1000 | 500 | 0; // null restores the room setting; 0 ignores early presses
   wrongAnswer?: 'full' | 'half' | 'free' | 'floor';
   hint?: boolean;
 }

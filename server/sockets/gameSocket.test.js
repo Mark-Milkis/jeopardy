@@ -95,8 +95,11 @@ async function winBuzz(host, socket, playerId) {
 test('response hints keep only one initial and word lengths from the primary response', () => {
   assert.equal(responseHint('Who is (Abraham) Lincoln?'), 'L _ _ _ _ _ _');
   assert.equal(responseHint('What is the <i>Red Sea</i> (or Arabian Gulf)?'), 'R _ _   _ _ _');
-  assert.equal(responseHint('an Éclair / eclair'), 'É _ _ _ _ _');
-  assert.equal(responseHint('a fox or a wolf'), 'F _ _');
+  assert.equal(responseHint('an Éclair (or eclair)'), 'É _ _ _ _ _');
+  assert.equal(responseHint('AC/DC'), 'A _ _ _');
+  assert.equal(responseHint('Truth or Consequences'), 'T _ _ _ _   _ _   _ _ _ _ _ _ _ _ _ _ _ _');
+  assert.equal(responseHint("Jerry's"), 'J _ _ _ _ _');
+  assert.equal(responseHint('What’s Jerry’s name?'), 'J _ _ _ _ _   _ _ _ _');
   assert.equal(responseHint('X'), '_');
   assert.equal(responseHint(''), undefined);
   assert.equal(responseHint('(optional)'), undefined);
@@ -160,7 +163,7 @@ test('head starts stagger openings, enforce WAIT and reopen only for remaining c
   const b = await seat(second, gameId, 'B');
   await seat(third, gameId, 'C');
   host.emit('host:updateBoosts', { playerId: a.playerId, boosts: { headStartMs: 2000 } });
-  host.emit('host:updateBoosts', { playerId: b.playerId, boosts: { headStartMs: 500, shortLockout: true } });
+  host.emit('host:updateBoosts', { playerId: b.playerId, boosts: { headStartMs: 500, lockoutMs: 500 } });
   host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
   host.emit('host:openClue', { clueId: 'a' });
   host.emit('host:armBuzzers', {});
@@ -171,14 +174,84 @@ test('head starts stagger openings, enforce WAIT and reopen only for remaining c
   assert.equal((await once(second, 'player:earlyBuzz'))[0].penaltyDuration, 500);
   await winBuzz(host, first, a.playerId);
   host.emit('host:handleJudgment', { correct: false });
-  assert.deepEqual((await state(host)).players.map(p => p.buzzerStatus), ['LOSER', 'LOCKED', 'ARMED']);
+  assert.deepEqual((await state(host)).players.map(p => p.buzzerStatus), ['LOSER', 'LOCKED', 'LOCKED']);
   await nextState(host, g => g.players[1].buzzerStatus === 'ARMED');
-  host.emit('host:armBuzzers', {});
   assert.deepEqual((await state(host)).players.map(p => p.buzzerStatus), ['LOSER', 'ARMED', 'LOCKED']);
   await disconnect(io, second);
   assert.equal((await state(host)).players[2].buzzerStatus, 'ARMED');
   host.emit('host:armBuzzers', {});
   assert.equal((await state(host)).players[2].buzzerStatus, 'ARMED');
+});
+
+test('a lockout just before arming costs the player only the remaining penalty, not the head start', { timeout: 5000 }, async t => {
+  const { host, client, gameId } = await setup(t);
+  const kid = client(), adult = client();
+  const { playerId } = await seat(kid, gameId, 'Sam');
+  await seat(adult, gameId, 'Alex');
+  host.emit('host:updateBoosts', { playerId, boosts: { headStartMs: 2000, lockoutMs: 500 } });
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  host.emit('host:openClue', { clueId: 'a' });
+  await state(host);
+  kid.emit('player:buzz', {});
+  await once(kid, 'player:earlyBuzz');
+  host.emit('host:armBuzzers', {});
+  const armed = await state(host);
+  assert.deepEqual(armed.players.map(p => p.buzzerStatus), ['LOCKED', 'LOCKED']);
+  assert.equal(armed.players[0].buzzerOpensAt, armed.players[0].lockedOutUntil);
+  assert.equal(armed.players[1].buzzerOpensAt, armed.armTimestamp + 2000);
+  const live = await nextState(host, g => g.players[0].buzzerStatus === 'ARMED');
+  assert.equal(live.players[1].buzzerStatus, 'LOCKED');
+  await winBuzz(host, kid, playerId);
+});
+
+test('lockout choices override the room, restoring Standard follows the room again', { timeout: 5000 }, async t => {
+  const { host, client, gameId } = await setup(t);
+  const phone = client();
+  const { playerId } = await seat(phone, gameId, 'Sam');
+  const choose = lockoutMs => host.emitWithAck('host:updateBoosts', { playerId, boosts: { lockoutMs } });
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  assert.equal((await choose(750)).ok, false);
+  for (const [choice, duration] of [[null, 3000], [2000, 2000], [1000, 1000], [500, 500], [null, 1500]]) {
+    host.emit('host:openClue', { clueId: 'a' });
+    assert.equal((await choose(choice)).ok, true);
+    phone.emit('player:buzz', {});
+    assert.equal((await once(phone, 'player:earlyBuzz'))[0].penaltyDuration, duration);
+    host.emit('host:updateSettings', { settings: { earlyBuzzPenaltyDuration: 1500 } });
+  }
+  assert.equal((await state(host)).players[0].boosts, undefined);
+  await choose(0);
+  assert.equal((await state(host)).players[0].lockedOutUntil, 0);
+});
+
+test('Off ignores early presses before arm and during a head start, without banking a buzz', { timeout: 5000 }, async t => {
+  const { host, client, gameId } = await setup(t);
+  const early = client();
+  const { playerId } = await seat(early, gameId, 'Alex');
+  const leader = await seat(client(), gameId, 'Sam');
+  host.emit('host:updateBoosts', { playerId, boosts: { lockoutMs: 0 } });
+  host.emit('host:updateBoosts', { playerId: leader.playerId, boosts: { headStartMs: 500 } });
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  host.emit('host:openClue', { clueId: 'a' });
+  await state(host);
+  const penalties = [];
+  early.on('player:earlyBuzz', data => penalties.push(data));
+  async function pressEarly() {
+    early.emit('player:buzz', {});
+    early.emit('sync:ping', {});
+    await once(early, 'sync:pong');
+    const g = await state(host);
+    assert.deepEqual(penalties, []);
+    assert.equal(g.players[0].lockedOutUntil, 0);
+    assert.equal(g.players[0].buzzerStatus, 'LOCKED');
+    assert.equal(g.pendingWinner, null);
+  }
+  await pressEarly();
+  host.emit('host:armBuzzers', {});
+  await state(host);
+  await pressEarly();
+  const opened = await nextState(host, g => g.players[0].buzzerStatus === 'ARMED');
+  assert.equal(opened.activePlayerId, null);
+  await winBuzz(host, early, playerId);
 });
 
 test('a miss restarts the remaining head start and a short lockout cannot cut the wait short', { timeout: 5000 }, async t => {
@@ -188,7 +261,7 @@ test('a miss restarts the remaining head start and a short lockout cannot cut th
   const b = await seat(second, gameId, 'B');
   const c = await seat(third, gameId, 'C');
   for (const p of [a, b]) host.emit('host:updateBoosts', { playerId: p.playerId, boosts: { headStartMs: 1000 } });
-  host.emit('host:updateBoosts', { playerId: c.playerId, boosts: { shortLockout: true } });
+  host.emit('host:updateBoosts', { playerId: c.playerId, boosts: { lockoutMs: 500 } });
   host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
   host.emit('host:openClue', { clueId: 'a' });
   host.emit('host:armBuzzers', {});

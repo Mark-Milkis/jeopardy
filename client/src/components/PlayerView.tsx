@@ -426,8 +426,8 @@ const PlayerView: React.FC = () => {
   const rank = rankOf(g.players, player.id);
   const missed = (g.missedPlayerIds ?? []).includes(player.id);
   const answering = playerById(g, g.activePlayerId);
-  const penaltyMs = player.boosts?.shortLockout ? Math.min(500, g.earlyBuzzPenaltyDuration) : g.earlyBuzzPenaltyDuration;
-  const penaltySeconds = Math.round(penaltyMs / 100) / 10;
+  const penaltyMs = player.boosts?.lockoutMs ?? g.earlyBuzzPenaltyDuration;
+  const penaltySeconds = penaltyMs / 1000;
   const isFinalRound = g.round === 'FINAL_JEOPARDY';
   const phones = !!g.phonesOnly;
   const wagering = g.phase === GamePhase.DAILY_DOUBLE && g.dailyDoublePlayerId === player.id && ddStep(g) === 'wager';
@@ -458,10 +458,10 @@ const PlayerView: React.FC = () => {
   } else if (player.buzzerStatus === BuzzerStatus.ARMED) {
     buzzer = { state: 'armed', onPress: handleBuzz, hint: 'Buzzers are open. Tap anywhere on the pad.', short: 'Tap to buzz in.' };
   } else if (player.buzzerStatus === BuzzerStatus.LOCKED) {
-    const early = penaltyMs ? `Pressing early locks you out for ${penalty}.` : 'Wait for your pad to turn green.';
+    const early = penaltyMs ? `Pressing early locks you out for ${penalty}.` : 'Early presses are ignored. Tap again on green.';
     const leader = g.buzzersOpen && g.players.find(p => p.isConnected && p.buzzerStatus === BuzzerStatus.ARMED && p.boosts?.headStartMs);
     const waitingFor = leader ? `${leader.name} has a head start.` : g.buzzersOpen ? 'Your buzzer opens shortly.' : undefined;
-    buzzer = { state: 'waiting', onPress: handleBuzz, waitingFor, hint: `${waitingFor ?? 'The host is reading the clue.'} ${early}`, short: early };
+    buzzer = { state: 'waiting', onPress: penaltyMs ? handleBuzz : undefined, waitingFor, hint: `${waitingFor ?? 'The host is reading the clue.'} ${early}`, short: early };
   } else {
     buzzer = { state: 'waiting', hint: 'Waiting for the host.', short: 'Waiting for the host.' };
   }

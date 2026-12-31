@@ -25,7 +25,7 @@ type SheetProps = { open: boolean; onOpenChange: (open: boolean) => void; contai
 const NAME_MAX = 40;
 
 function PlayerRow({ p, rank, isControl, isOut }: { p: Player; rank?: number; isControl: boolean; isOut?: boolean }) {
-  const { updateScore, renamePlayer, removePlayer, updateBoosts } = useGame();
+  const { gameState, updateScore, renamePlayer, removePlayer, updateBoosts } = useGame();
   const [boosting, setBoosting] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(p.name);
@@ -75,7 +75,11 @@ function PlayerRow({ p, rank, isControl, isOut }: { p: Player; rank?: number; is
           <PencilIcon className="size-4" /> Edit
         </Button>
       </div>
-      {boosting && <div className="mt-2 border-t pt-2"><BoostControls player={p} update={updateBoosts} /></div>}
+      {boosting && (
+        <div className="mt-2 border-t pt-2">
+          <BoostControls player={p} roomLockoutMs={gameState.earlyBuzzPenaltyDuration} update={updateBoosts} />
+        </div>
+      )}
       {editing && (
         <div className="mt-2 space-y-2 pl-8">
           <form
@@ -223,7 +227,7 @@ function PenaltyRow() {
           Early-buzz lockout (seconds)
         </Label>
         <p id={`${id}-hint`} className="mt-1.5 text-[0.9375rem] leading-snug text-muted-foreground">
-          How long a player is locked out after buzzing before the buzzers open. 0 turns the penalty off.
+          Standard lockout for early presses. Set 0 to turn it off. A player’s own lockout setting overrides this.
         </p>
       </div>
       <Input

@@ -60,7 +60,7 @@ const states: Record<BuzzerState, { label: string; tone: string; badge: React.Re
  */
 export function BuzzPad({ state, hint, short, onPress, compact }: { state: BuzzerState; hint: string; short?: string; onPress?: () => void; compact?: boolean }) {
   const s = states[state];
-  const press = state === 'waiting' || state === 'armed';
+  const press = !!onPress && (state === 'waiting' || state === 'armed');
   if (compact) {
     return (
       <div className="flex shrink-0 flex-col gap-3 bg-background p-3 phone-landscape:w-[34cqw] phone-landscape:max-w-72 phone-landscape:justify-center">

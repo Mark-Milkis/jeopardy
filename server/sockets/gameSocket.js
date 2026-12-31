@@ -164,8 +164,13 @@ function armBuzzers(game) {
   for (const p of game.players) p.buzzerStatus = BuzzerStatus.LOCKED;
 }
 
+const lockoutMs = (game, player) => player.boosts?.lockoutMs ?? game.earlyBuzzPenaltyDuration;
+
 // Re-evaluate on connection and boost changes as well as timer ticks. Never take back a live pad.
 function refreshBuzzers(game) {
+  for (const p of game.players) {
+    if (p.lockedOutUntil && lockoutMs(game, p) === 0) p.lockedOutUntil = 0;
+  }
   if (!game.buzzersOpen) {
     for (const p of game.players) delete p.buzzerOpensAt;
     return;
@@ -175,7 +180,8 @@ function refreshBuzzers(game) {
   const start = p => p.boosts?.headStartMs ?? 0;
   let largest = 0;
   for (const p of game.players) {
-    if (p.isConnected && !missed.has(p.id) && p.lockedOutUntil <= now) largest = Math.max(largest, start(p));
+    // A lockout delays only that seat. It cannot advance anybody else's opening.
+    if (p.isConnected && !missed.has(p.id)) largest = Math.max(largest, start(p));
   }
   let next = Infinity;
   for (const p of game.players) {
@@ -312,7 +318,8 @@ module.exports = function(io, options) {
       if (!game.activeClueId || game.phase !== GamePhase.CLUE || game.round === 'FINAL_JEOPARDY') return;
       const opens = player.buzzerOpensAt;
       if (!game.buzzersOpen || opens == null || now < opens || pressed < opens - EARLY_BUZZ_TOLERANCE_MS) {
-        const penaltyDuration = player.boosts?.shortLockout ? Math.min(500, game.earlyBuzzPenaltyDuration) : game.earlyBuzzPenaltyDuration;
+        const penaltyDuration = lockoutMs(game, player);
+        if (penaltyDuration === 0) return;
         player.lockedOutUntil = now + penaltyDuration;
         socket.emit('player:earlyBuzz', { playerId, penaltyDuration });
         broadcast(gameId);

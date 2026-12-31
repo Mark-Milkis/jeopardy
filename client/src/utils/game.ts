@@ -97,8 +97,8 @@ export function buzzDelaySeconds(g: GameState): number | null {
   return ms >= 0 && ms < 60000 ? ms / 1000 : null;
 }
 
-export type TvPlayer = { id: string; name: string; score: number };
-export const toTv = (ps: Player[]): TvPlayer[] => ps.map(({ id, name, score }) => ({ id, name, score }));
+export type TvPlayer = Pick<Player, 'id' | 'name' | 'score' | 'boosts'>;
+export const toTv = (ps: Player[]): TvPlayer[] => ps.map(({ id, name, score, boosts }) => ({ id, name, score, boosts }));
 
 /** Players who can still buzz on the open clue. */
 export const canBuzz = (g: GameState) => g.players.filter((p) => p.isConnected !== false && !(g.missedPlayerIds ?? []).includes(p.id));

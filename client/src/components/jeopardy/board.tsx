@@ -1,7 +1,8 @@
 import * as React from 'react';
 
 import { cn } from '@/lib/utils';
-import { usd as money } from '@/utils/game';
+import { usd as money, type TvPlayer } from '@/utils/game';
+import { BoostMark } from './boosts';
 
 /**
  * The audience board. TvFrame is a size container, so every type size inside is expressed in
@@ -45,7 +46,6 @@ export function fitCategory(title: string, ratio = 1.65) {
 }
 
 export type BoardCategory = { id: string; title: string; clues: { id: string; value: number; done: boolean }[] };
-export type TvPlayer = { id: string; name: string; score: number };
 
 /** `reserve` is the height (in frame cqh) taken by the control bar and score strip, which shrinks the header cells. */
 export function BoardGrid({ categories, reserve = 0 }: { categories: BoardCategory[]; reserve?: number }) {
@@ -91,7 +91,7 @@ export function BoardGrid({ categories, reserve = 0 }: { categories: BoardCatego
 /* ---------- Scores and control (both optional on the board) ---------- */
 
 /** Thin bar under the board: who picks next. Text, not colour alone. */
-export function ControlBar({ name }: { name: string }) {
+export function ControlBar({ name }: { name: React.ReactNode }) {
   return (
     <div className="flex h-[6cqh] items-center justify-center gap-[1.4cqw] bg-studio-900 font-ui text-[3.2cqh] font-bold uppercase leading-none tracking-[0.14em] text-white shadow-[inset_0_0.5cqh_0_var(--color-gold-bright)]">
       <span className="text-gold-bright">In control</span>
@@ -152,7 +152,7 @@ export function ScoreStrip({
                     answering ? 'text-gold-ink' : control ? 'text-gold-bright' : 'text-studio-200',
                   )}
                 >
-                  {p.name}
+                  {p.boosts && <BoostMark />} {p.name}
                 </span>
                 <span className={cn('shrink-0 text-[min(40cqh,17cqw)] leading-none', answering ? 'text-gold-ink' : p.score < 0 ? 'text-incorrect-bright text-shadow-hard' : 'text-white text-shadow-hard')}>
                   {money(p.score)}
@@ -166,7 +166,7 @@ export function ScoreStrip({
                     answering ? 'text-gold-ink' : control ? 'text-gold-bright' : 'text-studio-200',
                   )}
                 >
-                  {p.name}
+                  {p.boosts && <BoostMark />} {p.name}
                 </span>
                 <span className={cn('shrink-0 text-[min(40cqh,14cqw)] leading-none', answering ? 'text-gold-ink' : p.score < 0 ? 'text-incorrect-bright text-shadow-hard' : 'text-white text-shadow-hard')}>
                   {money(p.score)}
@@ -218,7 +218,7 @@ export function ClueScreen({
   label: string;
   text?: string;
   media?: string[];
-  answering?: string | null;
+  answering?: React.ReactNode;
 }) {
   const hasMedia = !!media?.length;
   const size = hasMedia
@@ -368,7 +368,7 @@ export function StandingsScreen({
               )}
             >
               {p.score === lead && <span className="bg-gold-bright px-[1.2cqw] font-ui text-[3cqh] font-bold uppercase tracking-[0.18em] text-gold-ink">{flag}</span>}
-              <span className="line-clamp-2 max-w-full font-ui text-[4.6cqh] font-bold uppercase leading-[1.1] tracking-[0.06em] text-white [overflow-wrap:anywhere]">{p.name}</span>
+              <span className="line-clamp-2 max-w-full font-ui text-[4.6cqh] font-bold uppercase leading-[1.1] tracking-[0.06em] text-white [overflow-wrap:anywhere]">{p.boosts && <BoostMark />} {p.name}</span>
               <span className={cn('text-[9cqh] leading-none text-shadow-hard', p.score < 0 ? 'text-incorrect-bright' : 'text-white')}>{money(p.score)}</span>
             </div>
           ))}
@@ -387,7 +387,7 @@ export function StandingsScreen({
               )}
             >
               <span className="w-[8cqw] shrink-0 text-right text-[48cqh] leading-none text-studio-300">{ranked.filter((q) => q.score > p.score).length + 1}</span>
-              <span className="line-clamp-2 min-w-0 flex-1 font-ui text-[34cqh] font-bold uppercase leading-[1.05] tracking-[0.03em] text-white [overflow-wrap:anywhere]">{p.name}</span>
+              <span className="line-clamp-2 min-w-0 flex-1 font-ui text-[34cqh] font-bold uppercase leading-[1.05] tracking-[0.03em] text-white [overflow-wrap:anywhere]">{p.boosts && <BoostMark />} {p.name}</span>
               <span className="flex shrink-0 flex-col items-end gap-[3cqh]">
                 <span className={cn('text-[48cqh] leading-none text-shadow-hard', p.score < 0 ? 'text-incorrect-bright' : 'text-white')}>{money(p.score)}</span>
                 {p.score === lead && <span className="bg-gold-bright px-[1.2cqw] font-ui text-[20cqh] font-bold uppercase leading-[1.5] tracking-[0.12em] text-gold-ink">{flag}</span>}

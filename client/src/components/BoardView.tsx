@@ -4,6 +4,7 @@ import { GamePhase } from '../types';
 import { BoardGrid, ClueScreen, ControlBar, DailyDoubleScreen, FinalCategoryScreen, FinalRevealScreen, RoundBreakScreen, ScoreStrip, StandingsScreen, TvFrame, stripLayout } from './jeopardy/board';
 import { finalClue, findActive, playerById, roundName, toTv, usd } from '../utils/game';
 import { RoomInvite } from './RoomInvite';
+import { BoostMark } from './jeopardy/boosts';
 
 /**
  * The audience screen, drawn at 16:9 and letterboxed to the window. Scores stay off it unless the host turns on
@@ -42,7 +43,7 @@ const BoardView: React.FC = () => {
             {online.length ? `${online.length} ${online.length === 1 ? 'player' : 'players'} connected` : 'Waiting for players'}
           </h2>
           {!!online.length && <ul className="flex flex-wrap justify-center gap-x-[3vw] overflow-y-auto text-[1.35em] font-bold">
-            {online.slice().reverse().map(p => <li className="[overflow-wrap:anywhere]" key={p.id}>{p.name}</li>)}
+            {online.slice().reverse().map(p => <li className="[overflow-wrap:anywhere]" key={p.id}>{p.boosts && <BoostMark />} {p.name}</li>)}
           </ul>}
         </section>
       </main>
@@ -71,7 +72,7 @@ const BoardView: React.FC = () => {
               label={isFinal ? 'Final Jeopardy' : usd(active.clue.value)}
               text={active.clue.question}
               media={active.clue.media}
-              answering={answering?.name}
+              answering={answering && <>{answering.boosts && <BoostMark />} {answering.name}</>}
             />
           );
         }
@@ -81,7 +82,7 @@ const BoardView: React.FC = () => {
         const dd = playerById(g, g.dailyDoublePlayerId);
         const wager = g.dailyDoubleWager;
         if (active && dd && wager !== null && wager !== undefined) {
-          main = <ClueScreen category={active.category.title} label={`Daily Double · ${usd(wager)}`} text={active.clue.question} media={active.clue.media} answering={dd.name} />;
+          main = <ClueScreen category={active.category.title} label={`Daily Double · ${usd(wager)}`} text={active.clue.question} media={active.clue.media} answering={<>{dd.boosts && <BoostMark />} {dd.name}</>} />;
         } else {
           main = <DailyDoubleScreen caption={dd ? `${dd.name} · ${g.dailyDoubleSubmittedWager != null ? 'wager locked' : 'wagering'}` : undefined} />;
         }
@@ -125,7 +126,7 @@ const BoardView: React.FC = () => {
       <TvFrame className="w-[min(100cqw,calc(100cqh*16/9))]">
         <div className="flex h-full flex-col">
           <div className="relative min-h-0 flex-1">{main}</div>
-          {bar && control && <ControlBar name={control.name} />}
+          {bar && control && <ControlBar name={<>{control.boosts && <BoostMark />} {control.name}</>} />}
           {strip && (
             <ScoreStrip
               players={tvPlayers}

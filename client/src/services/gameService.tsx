@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode, PropsWithChildren } from 'react';
-import { GameState, GamePhase, Category, GameRound } from '../types';
+import { Boosts, GameState, GamePhase, Category, GameRound } from '../types';
 import { io, Socket } from 'socket.io-client';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ interface GameContextType {
   gameState: GameState;
   isConnected: boolean;
   currentPlayerId: string | null;
+  serverNow: () => number;
   // Last server-side refusal (name taken, player not found...) or host info. Screens show it inline instead of an alert.
   notice: string | null;
   noticeTone: 'error' | 'info';
@@ -30,6 +31,7 @@ interface GameContextType {
   handleJudgment: (correct: boolean) => void; // For the active buzzer
   cancelBuzz: () => void; // Reset active buzzer without penalty
   updateScore: (playerId: string, delta: number) => void;
+  updateBoosts: (playerId: string, boosts: Boosts) => void;
   skipClue: () => void;
   returnToBoard: () => void; // Undo opening a clue nobody has answered yet
   resetGame: (keepPlayers?: boolean) => void;
@@ -155,6 +157,7 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
   // Clock synchronisation — keeps an estimate of (serverTime - clientTime) so
   // that buzz events carry a server-equivalent timestamp for fair arbitration.
   const clockOffsetRef = useRef<number>(0);
+  const serverNow = useCallback(() => Date.now() + clockOffsetRef.current, []);
   const syncCompleteRef = useRef<boolean>(false);
   
   const [gameState, setGameState] = useState<GameState>({
@@ -420,6 +423,10 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
     socketRef.current.emit('host:updateScore', { gameId: currentGameId, playerId, delta });
   }, [currentGameId]);
 
+  const updateBoosts = useCallback((playerId: string, boosts: Boosts) => {
+    socketRef.current?.emit('host:updateBoosts', { gameId: currentGameId, playerId, boosts });
+  }, [currentGameId]);
+
   const skipClue = useCallback(() => {
     if (!socketRef.current) return;
     socketRef.current.emit('host:skipClue', { gameId: currentGameId });
@@ -584,6 +591,8 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
       handleJudgment,
       cancelBuzz,
       updateScore,
+      updateBoosts,
+      serverNow,
       skipClue,
       returnToBoard,
       resetGame,

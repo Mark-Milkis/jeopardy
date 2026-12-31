@@ -41,6 +41,7 @@ The server maintains game state in memory and broadcasts updates to all connecte
 - `host:handleJudgment` - Judge answer as correct/incorrect
 - `host:cancelBuzz` - Reset buzzers without penalty
 - `host:updateScore` - Manual score adjustment
+- `host:updateBoosts` - `{ gameId, playerId, boosts }`, host only. Patch any subset of `headStartMs` (0, 500, 1000, 2000), `lockoutMs` (`null` for Standard, 2000, 1000, 500, 0 for Off), `wrongAnswer` (`full`, `half`, `free`, `floor`) and `hint` (boolean). Defaults (0, `null`, `full`, false respectively) clear those fields. Optional ack `{ ok: true }` or `{ ok: false, reason }` plus `game:denied` on refusal. Invalid patches do not partially apply. Seats retain their boosts on reconnect, load and reset with `keepPlayers`.
 - `host:skipClue` - Skip clue without awarding points
 - `host:setDailyDoubleConfig` - Set Daily Double player and wager
 - `host:resolveDailyDouble` - Resolve Daily Double outcome
@@ -71,7 +72,9 @@ The server maintains game state in memory and broadcasts updates to all connecte
   round: 'JEOPARDY' | 'DOUBLE_JEOPARDY' | 'FINAL_JEOPARDY'
   categories: Category[]
   activeClueId: string | null
-  buzzersOpen: boolean
+  buzzersOpen: boolean         // a race is underway; check the player's own buzzerStatus
+  incorrectCost?: number       // host only, during ordinary judging
+  responseHint?: string        // eligible phone only, while the clue is shown
   activePlayerId: string | null
   controlPlayerId: string | null  // who picks the next clue: the round's first picker, then the last correct answerer
   players: Player[]
@@ -106,6 +109,7 @@ The host's sockets get the whole state. Every other socket in the room (players 
 - `answer` and `tripleStumper` are never sent. The Final Jeopardy! response is not sent either: phones show what each player wrote, not the correct response.
 - A player's Final Jeopardy! `wager` and `finalAnswer` are sent only to that player and the host until the host's reveal shows them: the Final reveal step (`host:setFinalRevealPhase`) with that player featured (`host:revealPlayerFinal`), or once the player has been judged. Everyone else, boards and other phones, gets `finalWagerLocked` and `finalAnswerLocked` (`true` once entered, omitted before) instead, so a "submitted" indicator works without the value. When the game ends the entries are withheld again. A player who reloads is sent their own entries again.
 - Players' socket IDs are removed.
+- `player.boosts` is visible for badges and explanations, absent when all options are standard. `responseHint` is not part of the game or the shared payload. The server removes parentheticals (including archive alternatives), leading articles and question wording. It keeps words like “or” in titles and counts letters on both sides of a slash or apostrophe without revealing punctuation. Only the eligible device's copy gets the masked hint. This includes the selected Daily Double player after the wager is confirmed and boosted Final players during the clue, not the reveal.
 
 This applies to every room, TV or phones-only. A player's phone sees a clue only while it is being read, and nobody sees another player's Final wager or response before it is revealed.
 
@@ -233,12 +237,12 @@ Current implementation uses in-memory state. For production:
 
 1. Host clicks clue → `host:openClue`
 2. Server updates phase to CLUE, locks buzzers
-3. Host reads clue, then clicks "Arm Buzzers" → `host:armBuzzers`
-4. Player clicks buzz button → `player:buzz`
-5. Server updates activePlayerId, sets player as WINNER
+3. Host reads clue, then clicks "Open buzzers" → `host:armBuzzers`. Find the largest head start among connected players who have not missed, including anyone serving a lockout. Each seat opens at the later of its own `lockedOutUntil` and `armTimestamp` plus the difference between that largest head start and its own. Recompute on changes without taking back a live pad. `buzzerOpensAt` is server time. `LOCKED` becomes `ARMED` at release.
+4. Player clicks buzz button → `player:buzz`. A press before that seat opens triggers `player:earlyBuzz` with `penaltyDuration` in ms from `player.boosts.lockoutMs` or the room's `earlyBuzzPenaltyDuration` (normally 3000) when unset. With 0, ignore early presses without a penalty event, lockout or queued buzz. The player must press again after opening. Server receipt must be on time. Synced taps within 500 ms of receipt get 50 ms drift tolerance, never an arbitration time before opening.
+5. After the usual 50 ms arbitration window, the server sets `activePlayerId` and `WINNER` without waiting for later pads.
 6. Host judges answer → `host:handleJudgment(true/false)`
 7. If correct: return to BOARD, mark clue complete
-8. If incorrect: rearm buzzers for the players who have not tried this clue. Each player gets one attempt per clue: the server keeps everyone in `missedPlayerIds` out (status `LOSER`, buzzes ignored) until the next clue, including after `host:cancelBuzz`.
+8. If incorrect: deduct full value, half value, nothing, or at most the positive balance (`floor`). Daily Double and Final wagers are unaffected. Restart head starts for the players who have not tried this clue. Each player gets one attempt per clue: the server keeps everyone in `missedPlayerIds` out (status `LOSER`, buzzes ignored) until the next clue, including after `host:cancelBuzz`.
 
 ### Daily Double Flow
 
@@ -276,7 +280,7 @@ Current implementation uses in-memory state. For production:
 
 ### Buzzer Timing Issues
 
-- Early buzz penalty is configurable via `earlyBuzzPenaltyDuration`
+- Check both the room's `earlyBuzzPenaltyDuration` and any per-player `boosts.lockoutMs` override. Off (0) clears an active lockout too.
 - Check system clock synchronization across clients
 - Network latency may affect buzzer fairness
 

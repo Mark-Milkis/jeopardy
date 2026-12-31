@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { rankOf, sortedByScore, usd } from '@/utils/game';
 import { fitClue, fitHeader, loadPhoneFonts, mediaKind, phoneFontsReady } from '@/utils/phone';
 import type { Category, Player } from '@/types';
+import { BoostMark } from './boosts';
 
 /**
  * Phones-only rooms: what the audience board shows on a TV, drawn for a phone held in the hand. These parts are plain
@@ -104,10 +105,11 @@ export function StatusBar({ tone = 'quiet', children }: { tone?: keyof typeof ba
   );
 }
 
-export function AnsweringBar({ name, you }: { name: string; you: boolean }) {
+export function AnsweringBar({ player, you }: { player: Player; you: boolean }) {
   return (
     <p role="status" className={cn(barBase, barTones.gold)}>
-      <span className="min-w-0 truncate font-display text-2xl leading-none tracking-[0.02em]">{you ? 'You' : name}</span>
+      {player.boosts && <BoostMark />}
+      <span className="min-w-0 truncate font-display text-2xl leading-none tracking-[0.02em]">{you ? 'You' : player.name}</span>
       <span className="shrink-0 tracking-[0.14em]">{you ? 'are answering' : 'answering'}</span>
     </p>
   );
@@ -397,7 +399,7 @@ export function StandingsStrip({ players, meId, onAll, flat, className }: { play
       <ul className={cn('grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(4.25rem,1fr))] gap-1.5', !flat && 'phone-landscape:flex-none phone-landscape:grid-cols-1')}>
         {chips.map((p) => (
           <li key={p.id} className={cn('flex min-w-0 flex-col justify-center rounded-sm bg-podium px-2 py-1', p.id === meId && 'shadow-[inset_0_0_0_2px_var(--color-gold-bright)]')}>
-            <span className="truncate font-ui text-[0.9375rem] font-bold uppercase leading-tight tracking-[0.04em] text-studio-200">{p.name}</span>
+            <span className="truncate font-ui text-[0.9375rem] font-bold uppercase leading-tight tracking-[0.04em] text-studio-200">{p.boosts && <BoostMark />} {p.name}</span>
             <span className={cn('font-display text-lg leading-tight', p.score < 0 ? 'text-incorrect-bright' : 'text-white')}>{usd(p.score)}</span>
           </li>
         ))}
@@ -421,7 +423,7 @@ export function RankedList({ players, meId, flag = 'Leader', className }: { play
         <li key={p.id} className={cn('flex min-h-11 items-center gap-3 px-4 py-1.5', p.id === meId && 'bg-studio-800 shadow-[inset_0_0_0_2px_var(--color-gold-bright)]')}>
           <span className="w-7 shrink-0 text-right font-display text-lg text-muted-foreground">{rankOf(players, p.id)}</span>
           <span className="min-w-0 flex-1 font-ui text-base font-bold uppercase leading-tight tracking-[0.04em] [overflow-wrap:anywhere]">
-            {p.name}
+            {p.boosts && <BoostMark />} {p.name}
             {p.id === meId && <span className="ml-2 text-gold-bright">You</span>}
           </span>
           {p.score === lead && <Badge>{flag}</Badge>}

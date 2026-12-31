@@ -79,7 +79,8 @@ const HostView: React.FC = () => {
   return (
     <div ref={setRoot} className="relative h-full overflow-hidden bg-background text-foreground">
       <div className={cn('flex h-full min-h-0 flex-col', !wide && 'mx-auto max-w-2xl border-x')}>
-        <HostBar wide={wide} onMenu={() => setSheet('menu')} onInvite={() => setSheet('invite')} />
+        <HostBar wide={wide} onMenu={() => setSheet('menu')} onInvite={() => setSheet('invite')}
+          onPlayers={!wide && hideScores ? () => setSheet('scores') : undefined} />
         {notice && sheet !== 'scores' && (
           <div className="shrink-0 border-b px-3 py-2">
             <Notice tone={noticeTone} onDismiss={dismissNotice}>

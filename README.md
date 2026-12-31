@@ -69,6 +69,17 @@ On a large screen the host can read ahead, see the answers and manage scores bes
 
 **Clue media:** The server proxies `/media/` requests to J! Archive over HTTPS. Some games link to files that the archive no longer serves. Those files will still return 404.
 
+## Give a player a boost
+
+Tap a score on the host phone (or **Manage players** on a laptop), then **Boosts** beside a name. Everyone starts with the ordinary rules. Change any combination during play, in either room mode. Resetting with players or loading another game in this room keeps their boosts.
+
+- **Head start:** open this buzzer 0.5, 1 or 2 seconds early. With 2 s, 0.5 s and no boost, the pads turn green at 0, 1.5 and 2 seconds. Wait for **Buzz!** on your own phone. Only connected players still able to buzz can hold others back. A miss starts a fresh race for those who haven't tried.
+- **Short lockout:** pressing early costs at most half a second instead of the usual three.
+- **Wrong answers:** lose half the clue value, lose nothing or stop at $0 (no further loss if already negative). Correct answers and Daily Double and Final wagers still count in full.
+- **First-letter hint:** only that player's phone shows the initial and blanks, like `L _ _ _ _ _ _` for Lincoln. This includes their Daily Double and Final clues, never the wagering screen.
+
+A lightning bolt marks boosted players. Tap **Boosts** on a player's phone to see the rules in effect, even with scores hidden.
+
 ## Room lifetime
 
 Rooms live in a single server process. **A server restart ends all rooms**; custom game files remain on disk. When the last host leaves, the other screens show a countdown. A host returning within 30 minutes cancels it. The following server environment variables accept positive integers:
@@ -92,7 +103,7 @@ Open [Multiplayer lab](http://localhost:5173/#/lab) on the Vite dev server (use 
 
 1. In **Host**, start a sample round or load a game. Loading keeps the players and resets their scores to $0. Add named players with **Add player** or remove a seat with its **X**. Use the player screens to buzz, wager and answer, just as on separate phones.
 2. For a six-player race, choose **Add 3 bots**, then **All bots**. Pick a regular clue and select **Open buzzers**. The host judges the winner; a miss lets the other bots try. Use **All manual** or each seat's **Bot** switch to take over.
-3. Open a seat's settings to change reaction time, upload delay, wager percentage and Final accuracy. The two times on a bot are reaction + delay. Delay applies to manual buzzes too, after the real clock-synced timestamp is recorded. It simulates outgoing buzz latency only. The server compares timestamps within its 50 ms window.
+3. Open a seat's settings to change boosts, reaction time, upload delay, wager percentage and Final accuracy. Boosts apply immediately. Bot reaction starts when that seat's pad opens. The two times on a bot are reaction + delay. Delay applies to manual buzzes too, after the real clock-synced timestamp is recorded. It simulates outgoing buzz latency only. The server compares timestamps within its 50 ms window.
 4. For a Daily Double, select the player and choose **Continue**. A bot submits its own wager, using the configured percentage of the maximum (at least $5). Show the clue and judge the answer as host. In Final, bots wager the same percentage of their available score and submit responses automatically.
 
 **Phones-only rehearsal:** The **Room** card has **Phones only** and **Player in control picks** switches, the same settings as the host's Game menu, and **Phone width** (Fit, 390, 320) to set how wide each seat is, so you can check a small phone without one. Every seat then shows what a real phone shows: the board, the clue with its small buzzer and the correct response. The audience board is optional in this mode. Each round starts with the show's first picker in control (a random player in Jeopardy!, the lowest score in Double Jeopardy!). With **Player in control picks** on, a bot that has control picks its own clue, the first of a round included and otherwise once the response card is gone, and you can pick from a human seat. The host can open any clue meanwhile.

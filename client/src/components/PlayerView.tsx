@@ -12,6 +12,7 @@ import { useGame } from '../services/gameService';
 import { BuzzerStatus, GamePhase } from '../types';
 import type { Player } from '../types';
 import { BuzzPad } from './jeopardy/buzzer';
+import { BoostMark, PhoneBoosts, ResponseHint } from './jeopardy/boosts';
 import { Centered, Heading } from './jeopardy/phone';
 import { PhoneStage } from './PhoneGame';
 import type { PhoneBuzzer } from './PhoneGame';
@@ -157,6 +158,7 @@ function FinalView({ me }: { me: Player }) {
       <div>
         <p className="font-ui text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">{category}</p>
         {fj && <p className="mt-2 font-clue text-xl font-bold uppercase leading-snug [overflow-wrap:anywhere]">{fj.clue.question ?? ''}</p>}
+        <ResponseHint text={g.responseHint} />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={`${uid}-answer`}>Your response</Label>
@@ -209,7 +211,7 @@ function OverView({ me }: { me: Player }) {
         {shown.map((p) => (
           <li key={p.id} className={cn('flex min-h-11 items-center gap-3 px-3 py-1.5', p.id === me.id && 'bg-studio-800 shadow-[inset_0_0_0_2px_var(--color-gold-bright)]')}>
             <span className="w-6 text-right font-display text-lg text-muted-foreground">{rankOf(g.players, p.id)}</span>
-            <span className="min-w-0 flex-1 truncate font-ui text-base font-bold uppercase tracking-[0.04em]">{p.name}</span>
+            <span className="min-w-0 flex-1 truncate font-ui text-base font-bold uppercase tracking-[0.04em]">{p.boosts && <BoostMark />} {p.name}</span>
             <span className="font-display text-lg">{usd(p.score)}</span>
           </li>
         ))}
@@ -272,6 +274,7 @@ function DailyDoubleView({ me }: { me: Player }) {
       </Badge>
       <Heading>You are answering</Heading>
       <p className="font-clue text-lg font-bold uppercase leading-snug [overflow-wrap:anywhere]">{found?.clue.question ?? ''}</p>
+      <ResponseHint text={g.responseHint} />
       <p className="text-base text-muted-foreground">Answer out loud. The host will judge.</p>
     </Centered>
   );
@@ -280,7 +283,7 @@ function DailyDoubleView({ me }: { me: Player }) {
 /* ---------- The phone ---------- */
 
 const PlayerView: React.FC = () => {
-  const { gameState: g, joinGame, rejoinAs, buzz, currentPlayerId, isConnected, notice, dismissNotice } = useGame();
+  const { gameState: g, joinGame, rejoinAs, buzz, currentPlayerId, isConnected, notice, dismissNotice, serverNow } = useGame();
   const [name, setName] = useState('');
   const [q, setQ] = useState('');
   const [showReconnected, setShowReconnected] = useState(false);
@@ -289,12 +292,12 @@ const PlayerView: React.FC = () => {
   // Optimistic buzzer state, set on tap and cleared when the server answers
   const [isPendingBuzz, setIsPendingBuzz] = useState(false);
   const pendingBuzzTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevBuzzerStatusRef = useRef<BuzzerStatus | undefined>(undefined);
 
   const player = currentPlayerId ? g.players.find((p) => p.id === currentPlayerId) : undefined;
   const lockedUntil = player?.lockedOutUntil ?? 0;
-  useNow(lockedUntil > Date.now(), 50); // re-render until the penalty runs out
-  const isLockedOut = lockedUntil > Date.now();
+  const remaining = lockedUntil - serverNow();
+  const isLockedOut = remaining > 0 && player?.buzzerStatus === BuzzerStatus.LOCKED;
+  useNow(isLockedOut, 50);
   const uid = React.useId();
 
   const disconnected = useRef(false);
@@ -311,8 +314,7 @@ const PlayerView: React.FC = () => {
   // Clear the optimistic state and buzz the phone when the server confirms the outcome
   useEffect(() => {
     const curr = player?.buzzerStatus;
-    prevBuzzerStatusRef.current = curr;
-    if (curr === BuzzerStatus.WINNER || curr === BuzzerStatus.LOSER) {
+    if (curr !== BuzzerStatus.ARMED) {
       if (pendingBuzzTimeoutRef.current) {
         clearTimeout(pendingBuzzTimeoutRef.current);
         pendingBuzzTimeoutRef.current = null;
@@ -323,7 +325,7 @@ const PlayerView: React.FC = () => {
     if (curr === BuzzerStatus.WINNER) navigator.vibrate([100, 50, 100]);
     else if (curr === BuzzerStatus.LOSER) navigator.vibrate(200);
     else if (curr === BuzzerStatus.ARMED) navigator.vibrate(50);
-  }, [player?.buzzerStatus]);
+  }, [player?.buzzerStatus, lockedUntil]);
 
   useEffect(() => {
     return () => {
@@ -424,14 +426,15 @@ const PlayerView: React.FC = () => {
   const rank = rankOf(g.players, player.id);
   const missed = (g.missedPlayerIds ?? []).includes(player.id);
   const answering = playerById(g, g.activePlayerId);
-  const penaltySeconds = Math.round(g.earlyBuzzPenaltyDuration / 100) / 10;
+  const penaltyMs = player.boosts?.shortLockout ? Math.min(500, g.earlyBuzzPenaltyDuration) : g.earlyBuzzPenaltyDuration;
+  const penaltySeconds = Math.round(penaltyMs / 100) / 10;
   const isFinalRound = g.round === 'FINAL_JEOPARDY';
   const phones = !!g.phonesOnly;
   const wagering = g.phase === GamePhase.DAILY_DOUBLE && g.dailyDoublePlayerId === player.id && ddStep(g) === 'wager';
 
   // One description of the buzzer: the full-screen pad in a TV room, the small one under the clue in a phones-only room
   const penalty = `${penaltySeconds} ${penaltySeconds === 1 ? 'second' : 'seconds'}`;
-  const backIn = ((lockedUntil - Date.now()) / 1000).toFixed(1);
+  const backIn = (remaining / 1000).toFixed(1);
   const othersLeft = g.players.some((p) => !(g.missedPlayerIds ?? []).includes(p.id));
   let buzzer: PhoneBuzzer;
   if (!isConnected) {
@@ -450,11 +453,15 @@ const PlayerView: React.FC = () => {
   } else if (isPendingBuzz) {
     buzzer = { state: 'sent', hint: 'Waiting for the server to confirm.', short: 'Checking…' };
   } else if (player.buzzerStatus === BuzzerStatus.LOSER) {
-    buzzer = { state: 'slow', hint: `${answering?.name ?? 'Someone'} buzzed first. You can try again if they miss.`, short: 'You can try again if they miss.' };
+    const lead = answering?.boosts?.headStartMs;
+    buzzer = { state: 'slow', hint: `${answering?.name ?? 'Someone'} buzzed first${lead ? ` (${lead / 1000} s head start)` : ''}. You can try again if they miss.`, short: 'You can try again if they miss.' };
   } else if (player.buzzerStatus === BuzzerStatus.ARMED) {
     buzzer = { state: 'armed', onPress: handleBuzz, hint: 'Buzzers are open. Tap anywhere on the pad.', short: 'Tap to buzz in.' };
   } else if (player.buzzerStatus === BuzzerStatus.LOCKED) {
-    buzzer = { state: 'waiting', onPress: handleBuzz, hint: `The host is reading the clue. Pressing early locks you out for ${penalty}.`, short: `Pressing early locks you out for ${penalty}.` };
+    const early = penaltyMs ? `Pressing early locks you out for ${penalty}.` : 'Wait for your pad to turn green.';
+    const leader = g.buzzersOpen && g.players.find(p => p.isConnected && p.buzzerStatus === BuzzerStatus.ARMED && p.boosts?.headStartMs);
+    const waitingFor = leader ? `${leader.name} has a head start.` : g.buzzersOpen ? 'Your buzzer opens shortly.' : undefined;
+    buzzer = { state: 'waiting', onPress: handleBuzz, waitingFor, hint: `${waitingFor ?? 'The host is reading the clue.'} ${early}`, short: early };
   } else {
     buzzer = { state: 'waiting', hint: 'Waiting for the host.', short: 'Waiting for the host.' };
   }
@@ -490,11 +497,11 @@ const PlayerView: React.FC = () => {
       </Centered>
     );
   } else {
-    view = <BuzzPad state={buzzer.state} hint={buzzer.hint} onPress={buzzer.onPress} />;
+    view = <><ResponseHint text={g.responseHint} /><BuzzPad state={buzzer.state} hint={buzzer.hint} onPress={buzzer.onPress} /></>;
   }
 
   return (
-    <div ref={setRoot} className={cn('flex h-full min-h-0 flex-col bg-background text-foreground', phones && '[container:phone/size] relative mx-auto w-full max-w-[42rem] phone-screen-landscape:max-w-[60rem]')}>
+    <div ref={setRoot} className={cn('relative flex h-full min-h-0 flex-col bg-background text-foreground', phones && '[container:phone/size] mx-auto w-full max-w-[42rem] phone-screen-landscape:max-w-[60rem]')}>
       {!isConnected && <Banner tone="bad">Connection lost. Reconnecting…</Banner>}
       {isConnected && showReconnected && <Banner tone="ok">Reconnected. Welcome back, {player.name}</Banner>}
       <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-studio-900 px-4 phone-landscape:h-12">
@@ -502,11 +509,12 @@ const PlayerView: React.FC = () => {
           <h1 className="truncate font-ui text-lg font-bold uppercase leading-none tracking-[0.06em]" title={player.name}>
             {player.name}
           </h1>
-          <p className="mt-1 flex items-center gap-1.5 text-[0.8125rem] leading-none text-muted-foreground">
+          <p className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-[0.8125rem] leading-none text-muted-foreground">
             {control && <FlagIcon className="size-3.5 text-gold-bright" aria-label="In control" />}
             Rank {rank} of {g.players.length}
           </p>
         </div>
+        <PhoneBoosts me={player} players={g.players} container={root} />
         <span className={cn('shrink-0 font-display text-2xl leading-none', player.score < 0 ? 'text-incorrect-bright' : 'text-white')} aria-label={`Your score ${usd(player.score)}`}>
           {usd(player.score)}
         </span>

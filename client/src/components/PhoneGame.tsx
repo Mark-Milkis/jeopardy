@@ -6,13 +6,14 @@ import { useGame } from '../services/gameService';
 import { GamePhase } from '../types';
 import type { Player } from '../types';
 import { BuzzPad } from './jeopardy/buzzer';
+import { BoostMark, ResponseHint } from './jeopardy/boosts';
 import type { BuzzerState } from './jeopardy/buzzer';
 import { Sheet } from './jeopardy/sheet';
 import { AnsweringBar, Centered, DailyDoubleCard, FinalRevealCard, Heading, PadNote, PhoneBoard, PhoneClueCard, PickBar, RankedList, RevealCard, StandingsStrip, StatusBar } from './jeopardy/phone';
 import { ddStep, finalClue, findActive, ordinal, playerById, rankOf, roundName, usd } from '../utils/game';
 
 /** What this player's buzzer shows and does. PlayerView works it out once; the room's layout decides how big to draw it. */
-export type PhoneBuzzer = { state: BuzzerState; hint: string; short: string; onPress?: () => void };
+export type PhoneBuzzer = { state: BuzzerState; hint: string; short: string; waitingFor?: string; onPress?: () => void };
 
 /**
  * What a phone shows in a phones-only room: the board, the clue with a small buzzer, the correct response, the Daily
@@ -42,7 +43,7 @@ function Lobby({ me }: { me: Player }) {
         <ul className="flex flex-wrap gap-2">
           {online.map((p) => (
             <li key={p.id} className={cn('max-w-full rounded-full border px-3 py-1 font-ui text-base font-bold uppercase leading-tight tracking-[0.04em] [overflow-wrap:anywhere]', p.id === me.id && 'border-gold-bright text-gold-bright')}>
-              {p.name}
+              {p.boosts && <BoostMark />} {p.name}
             </li>
           ))}
         </ul>
@@ -161,7 +162,9 @@ function ClueStage({ me, buzzer }: { me: Player; buzzer: PhoneBuzzer }) {
   const othersLeft = g.players.some((p) => !missed.includes(p.id));
 
   let status: React.ReactNode;
-  if (answering) status = <AnsweringBar name={answering.name} you={answering.id === me.id} />;
+  if (answering) status = <AnsweringBar player={answering} you={answering.id === me.id} />;
+  else if (buzzer.waitingFor) status = <StatusBar>{buzzer.waitingFor}</StatusBar>;
+  else if (g.buzzersOpen && buzzer.state === 'locked') status = <StatusBar>Early press</StatusBar>;
   else if (g.buzzersOpen && othersLeft) {
     status = lastMissed ? <StatusBar tone="bad">{lastMissed.id === me.id ? 'You' : lastMissed.name} missed. Buzzers open again.</StatusBar> : <StatusBar tone="ok">Buzzers are open</StatusBar>;
   } else if (g.buzzersOpen) status = <StatusBar>Everyone has tried. The host reads the response.</StatusBar>;
@@ -170,6 +173,7 @@ function ClueStage({ me, buzzer }: { me: Player; buzzer: PhoneBuzzer }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col phone-landscape:flex-row">
       <PhoneClueCard className="flex-1 phone-landscape:min-w-0" category={active.category.title} label={usd(active.clue.value)} text={active.clue.question} media={active.clue.media}>
+        <ResponseHint text={g.responseHint} />
         {status}
       </PhoneClueCard>
       <BuzzPad compact state={buzzer.state} hint={buzzer.hint} short={buzzer.short} onPress={buzzer.onPress} />
@@ -188,7 +192,8 @@ function DailyDouble({ me }: { me: Player }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col phone-landscape:flex-row">
       <PhoneClueCard className="flex-1 phone-landscape:min-w-0" category={active.category.title} label={`Daily Double · ${usd(g.dailyDoubleWager ?? 0)}`} text={active.clue.question} media={active.clue.media}>
-        <AnsweringBar name={who.name} you={you} />
+        <ResponseHint text={g.responseHint} />
+        <AnsweringBar player={who} you={you} />
       </PhoneClueCard>
       <PadNote>{you ? 'Answer out loud. The host will judge.' : `Only ${who.name} answers this one.`}</PadNote>
     </div>

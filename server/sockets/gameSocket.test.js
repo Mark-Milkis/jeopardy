@@ -5,6 +5,7 @@ const test = require('node:test');
 const { Server } = require('socket.io');
 const { io: connect } = require('socket.io-client');
 const registerGame = require('./gameSocket');
+const { responseHint } = require('./boosts');
 
 async function setup(t, options, settings) {
   const http = createServer();
@@ -90,6 +91,138 @@ async function winBuzz(host, socket, playerId) {
   socket.emit('player:buzz', {});
   await won;
 }
+
+test('response hints keep only one initial and word lengths from the primary response', () => {
+  assert.equal(responseHint('Who is (Abraham) Lincoln?'), 'L _ _ _ _ _ _');
+  assert.equal(responseHint('What is the <i>Red Sea</i> (or Arabian Gulf)?'), 'R _ _   _ _ _');
+  assert.equal(responseHint('an Éclair / eclair'), 'É _ _ _ _ _');
+  assert.equal(responseHint('a fox or a wolf'), 'F _ _');
+  assert.equal(responseHint('X'), '_');
+  assert.equal(responseHint(''), undefined);
+  assert.equal(responseHint('(optional)'), undefined);
+});
+
+test('only the host edits boosts; hints follow the current device, clue and wager, never the room', { timeout: 5000 }, async t => {
+  const { host, client, gameId } = await setup(t);
+  const kid = client(), other = client(), board = client();
+  const kidView = watch(kid), otherView = watch(other), boardView = watch(board);
+  const { playerId, playerKey } = await seat(kid, gameId, 'Sam');
+  await seat(other, gameId, 'Alex');
+  await join(board, gameId, 'board');
+  const boosts = { hint: true, wrongAnswer: 'free' };
+  assert.equal((await kid.emitWithAck('host:updateBoosts', { playerId, boosts })).ok, false);
+  assert.equal((await host.emitWithAck('host:updateBoosts', { playerId, boosts: { hint: true, headStartMs: 999 } })).ok, false);
+  assert.equal((await state(host)).players[0].boosts, undefined);
+  host.emit('host:updateBoosts', { playerId, boosts });
+  host.emit('host:resetGame', { keepPlayers: true });
+  host.emit('host:loadGame', { rounds: { JEOPARDY: sampleBoard(), FINAL_JEOPARDY: sampleBoard() } });
+  assert.deepEqual((await state(host)).players[0].boosts, boosts);
+  assert.equal((await kidView(host)).responseHint, undefined);
+  host.emit('host:openClue', { clueId: 'a' });
+  assert.equal((await kidView(host)).responseHint, 'A _ _ _ _ _   _');
+  for (const g of [await state(host), await boardView(host), await otherView(host)]) {
+    assert.equal(g.responseHint, undefined);
+    assert.equal(JSON.stringify(g).includes('A _ _ _ _ _'), false);
+  }
+  const replacement = client(), view = watch(replacement);
+  await join(replacement, gameId, 'player', { playerKey });
+  assert.equal((await view(host)).responseHint, 'A _ _ _ _ _   _');
+  assert.equal((await kidView(host)).responseHint, undefined);
+  host.emit('host:openClue', { clueId: 'b' });
+  host.emit('host:setDailyDoubleConfig', { playerId, wager: null });
+  assert.equal((await view(host)).responseHint, undefined);
+  host.emit('host:setDailyDoubleConfig', { playerId, wager: 100 });
+  assert.equal((await view(host)).responseHint, 'A _ _ _ _ _   _');
+  host.emit('host:resolveDailyDouble', { correct: false });
+  assert.equal((await view(host)).responseHint, undefined);
+  assert.equal((await state(host)).players[0].score, -100);
+  host.emit('host:startRound', { round: 'FINAL_JEOPARDY' });
+  const wagered = nextState(host, g => g.players[0].wager === 50);
+  replacement.emit('player:submitWager', { amount: 50 });
+  await wagered;
+  host.emit('host:openClue', { clueId: 'a' });
+  const final = await view(host);
+  assert.equal(final.players[0].wager, 50);
+  assert.equal(final.responseHint, 'A _ _ _ _ _   _');
+  assert.equal((await otherView(host)).players[0].wager, undefined);
+  assert.equal((await boardView(host)).responseHint, undefined);
+  host.emit('host:setFinalRevealPhase', {});
+  assert.equal((await view(host)).responseHint, undefined);
+  host.emit('host:revealPlayerFinal', { playerId });
+  host.emit('host:handleJudgment', { correct: false });
+  assert.equal((await state(host)).players[0].score, -150);
+});
+
+test('head starts stagger openings, enforce WAIT and reopen only for remaining connected players', { timeout: 5000 }, async t => {
+  const { host, client, gameId, io } = await setup(t);
+  const first = client(), second = client(), third = client();
+  const a = await seat(first, gameId, 'A');
+  const b = await seat(second, gameId, 'B');
+  await seat(third, gameId, 'C');
+  host.emit('host:updateBoosts', { playerId: a.playerId, boosts: { headStartMs: 2000 } });
+  host.emit('host:updateBoosts', { playerId: b.playerId, boosts: { headStartMs: 500, shortLockout: true } });
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  host.emit('host:openClue', { clueId: 'a' });
+  host.emit('host:armBuzzers', {});
+  const game = await state(host);
+  assert.deepEqual(game.players.map(p => p.buzzerOpensAt - game.armTimestamp), [0, 1500, 2000]);
+  assert.deepEqual(game.players.map(p => p.buzzerStatus), ['ARMED', 'LOCKED', 'LOCKED']);
+  second.emit('player:buzz', { buzzTimestamp: Date.now() + 400 });
+  assert.equal((await once(second, 'player:earlyBuzz'))[0].penaltyDuration, 500);
+  await winBuzz(host, first, a.playerId);
+  host.emit('host:handleJudgment', { correct: false });
+  assert.deepEqual((await state(host)).players.map(p => p.buzzerStatus), ['LOSER', 'LOCKED', 'ARMED']);
+  await nextState(host, g => g.players[1].buzzerStatus === 'ARMED');
+  host.emit('host:armBuzzers', {});
+  assert.deepEqual((await state(host)).players.map(p => p.buzzerStatus), ['LOSER', 'ARMED', 'LOCKED']);
+  await disconnect(io, second);
+  assert.equal((await state(host)).players[2].buzzerStatus, 'ARMED');
+  host.emit('host:armBuzzers', {});
+  assert.equal((await state(host)).players[2].buzzerStatus, 'ARMED');
+});
+
+test('a miss restarts the remaining head start and a short lockout cannot cut the wait short', { timeout: 5000 }, async t => {
+  const { host, client, gameId } = await setup(t);
+  const first = client(), second = client(), third = client();
+  const a = await seat(first, gameId, 'A');
+  const b = await seat(second, gameId, 'B');
+  const c = await seat(third, gameId, 'C');
+  for (const p of [a, b]) host.emit('host:updateBoosts', { playerId: p.playerId, boosts: { headStartMs: 1000 } });
+  host.emit('host:updateBoosts', { playerId: c.playerId, boosts: { shortLockout: true } });
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  host.emit('host:openClue', { clueId: 'a' });
+  host.emit('host:armBuzzers', {});
+  await state(host);
+  await winBuzz(host, first, a.playerId);
+  host.emit('host:handleJudgment', { correct: false });
+  const reopened = await state(host);
+  assert.deepEqual(reopened.players.map(p => p.buzzerStatus), ['LOSER', 'ARMED', 'LOCKED']);
+  third.emit('player:buzz', {});
+  await once(third, 'player:earlyBuzz');
+  const live = await nextState(host, g => g.players[2].buzzerStatus === 'ARMED');
+  assert.ok(Date.now() >= reopened.armTimestamp + 1000);
+  assert.equal(live.players[2].buzzerOpensAt, reopened.armTimestamp + 1000);
+  await winBuzz(host, third, c.playerId);
+});
+
+test('only ordinary misses cost half, nothing or the amount left above zero', { timeout: 5000 }, async t => {
+  const { host, client, gameId } = await setup(t);
+  const phone = client();
+  const { playerId } = await seat(phone, gameId, 'Sam');
+  host.emit('host:startRound', { round: 'JEOPARDY', categories: sampleBoard() });
+  for (const [wrongAnswer, correct, score] of [
+    ['half', false, -100], ['floor', false, -100], ['free', true, 100], ['free', false, 100], ['floor', false, 0], ['full', false, -200]
+  ]) {
+    host.emit('host:openClue', { clueId: 'c' });
+    host.emit('host:armBuzzers', {});
+    await state(host);
+    await winBuzz(host, phone, playerId);
+    host.emit('host:updateBoosts', { playerId, boosts: { wrongAnswer } });
+    host.emit('host:handleJudgment', { correct });
+    assert.equal((await state(host)).players[0].score, score);
+  }
+  assert.equal((await state(host)).players[0].boosts, undefined);
+});
 
 test('only the selected player’s active socket can change a Daily Double wager', { timeout: 5000 }, async t => {
   const { client, gameId, host, io } = await setup(t);

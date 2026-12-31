@@ -7,6 +7,7 @@ const { randomInt } = require('node:crypto');
 const { v4: uuidv4 } = require('uuid');
 
 const createRooms = require('./rooms');
+const { updateBoosts, incorrectCost } = require('./boosts');
 const ROUNDS = ['JEOPARDY', 'DOUBLE_JEOPARDY', 'FINAL_JEOPARDY'];
 const cloneCategories = (categories) => JSON.parse(JSON.stringify(categories || []));
 
@@ -143,6 +144,7 @@ function freshGameFrom(previous, gameId, keepPlayers) {
     newGame.players = previous.players.map(p => ({
       id: p.id,
       name: p.name,
+      boosts: p.boosts,
       score: 0,
       buzzerStatus: BuzzerStatus.IDLE,
       avatar: p.avatar,
@@ -152,6 +154,42 @@ function freshGameFrom(previous, gameId, keepPlayers) {
     }));
   }
   return newGame;
+}
+
+function armBuzzers(game) {
+  game.buzzersOpen = true;
+  game.armTimestamp = Date.now();
+  game.activePlayerId = null;
+  game.pendingWinner = null;
+  for (const p of game.players) p.buzzerStatus = BuzzerStatus.LOCKED;
+}
+
+// Re-evaluate on connection and boost changes as well as timer ticks. Never take back a live pad.
+function refreshBuzzers(game) {
+  if (!game.buzzersOpen) {
+    for (const p of game.players) delete p.buzzerOpensAt;
+    return;
+  }
+  const now = Date.now();
+  const missed = new Set(game.missedPlayerIds);
+  const start = p => p.boosts?.headStartMs ?? 0;
+  let largest = 0;
+  for (const p of game.players) {
+    if (p.isConnected && !missed.has(p.id) && p.lockedOutUntil <= now) largest = Math.max(largest, start(p));
+  }
+  let next = Infinity;
+  for (const p of game.players) {
+    if (missed.has(p.id)) {
+      p.buzzerStatus = BuzzerStatus.LOSER;
+      delete p.buzzerOpensAt;
+      continue;
+    }
+    if (p.buzzerStatus === BuzzerStatus.ARMED && p.buzzerOpensAt != null && p.lockedOutUntil <= now) continue;
+    p.buzzerOpensAt = Math.max(p.lockedOutUntil, game.armTimestamp + Math.max(0, largest - start(p)));
+    p.buzzerStatus = now < p.buzzerOpensAt ? BuzzerStatus.LOCKED : BuzzerStatus.ARMED;
+    if (p.buzzerOpensAt > now) next = Math.min(next, p.buzzerOpensAt);
+  }
+  if (next < Infinity) return next - now;
 }
 
 // Finalize the buzzer winner after the arbitration window has closed.
@@ -177,7 +215,7 @@ function finalizeWinner(game, broadcast) {
 
 module.exports = function(io, options) {
   const { revealMs = REVEAL_MS, random = randomInt, ...roomOptions } = options || {};
-  const { bind, getGame, broadcast } = createRooms(io, createDefaultGameState, roomOptions);
+  const { bind, getGame, broadcast } = createRooms(io, createDefaultGameState, roomOptions, refreshBuzzers);
 
   // Marks the open clue played. In a phones-only room every phone then shows its correct response for a few seconds.
   // `player` is who answered it: the player judged correct, or the Daily Double player either way. Nobody, when it was skipped.
@@ -267,24 +305,20 @@ module.exports = function(io, options) {
       const isClientTimestampValid =
         typeof buzzTimestamp === 'number' &&
         Math.abs(buzzTimestamp - now) <= BUZZ_TIMESTAMP_MAX_SKEW_MS;
-      const effectiveBuzzTime = isClientTimestampValid ? buzzTimestamp : now;
+      const pressed = isClientTimestampValid ? buzzTimestamp : now;
 
-      // 4. Early buzz detection (buzzing before buzzers are armed).
-      //    Use armTimestamp if available so that clock-offset-adjusted timestamps
-      //    are compared fairly; fall back to the simple !buzzersOpen check.
-      if (!game.buzzersOpen && game.activeClueId && game.phase === GamePhase.CLUE && game.round !== 'FINAL_JEOPARDY') {
-        const isEarlyBuzz = game.armTimestamp !== null
-          ? effectiveBuzzTime < (game.armTimestamp - EARLY_BUZZ_TOLERANCE_MS)
-          : true; // buzzersOpen is false and no armTimestamp — definitely early
-        if (isEarlyBuzz) {
-          player.lockedOutUntil = now + game.earlyBuzzPenaltyDuration;
-          socket.emit('player:earlyBuzz', { playerId, penaltyDuration: game.earlyBuzzPenaltyDuration });
-          broadcast(gameId);
-          return;
-        }
-        // If buzzTimestamp is just inside the tolerance window, fall through to
-        // the valid-buzz path below (buzzers may have opened in transit).
+      // A future client timestamp cannot open a pad. A delayed press gets clock-drift tolerance,
+      // but never a race time before that player's own opening.
+      if (!game.activeClueId || game.phase !== GamePhase.CLUE || game.round === 'FINAL_JEOPARDY') return;
+      const opens = player.buzzerOpensAt;
+      if (!game.buzzersOpen || opens == null || now < opens || pressed < opens - EARLY_BUZZ_TOLERANCE_MS) {
+        const penaltyDuration = player.boosts?.shortLockout ? Math.min(500, game.earlyBuzzPenaltyDuration) : game.earlyBuzzPenaltyDuration;
+        player.lockedOutUntil = now + penaltyDuration;
+        socket.emit('player:earlyBuzz', { playerId, penaltyDuration });
+        broadcast(gameId);
+        return;
       }
+      const effectiveBuzzTime = Math.max(opens, pressed);
 
       // 5. Valid buzz — collect within the arbitration window, then pick winner.
       //    This prevents "winner flip" when two players buzz within ~50 ms of
@@ -417,32 +451,8 @@ module.exports = function(io, options) {
 
     on('host:armBuzzers', ({ gameId }) => {
       const game = getGame(gameId);
-      const now = Date.now();
-
-      game.buzzersOpen = true;
-      game.armTimestamp = now;  // Record when buzzers opened for timestamp-based early-buzz checks
-      game.pendingWinner = null;
-      
-      game.players.forEach(p => {
-        const isOut = game.missedPlayerIds.includes(p.id); // Already tried this clue
-        const isPenalized = p.lockedOutUntil && p.lockedOutUntil > now;
-        p.buzzerStatus = isOut ? BuzzerStatus.LOSER : isPenalized ? BuzzerStatus.LOCKED : BuzzerStatus.ARMED;
-        
-        // Schedule penalty release
-        if (isPenalized && !isOut) {
-          const delay = p.lockedOutUntil - now;
-          setTimeout(() => {
-            const currentGame = getGame(gameId);
-            if (currentGame === game && currentGame.buzzersOpen && !currentGame.activePlayerId) {
-              const player = currentGame.players.find(pl => pl.id === p.id);
-              if (player && !currentGame.missedPlayerIds.includes(player.id)) {
-                player.buzzerStatus = BuzzerStatus.ARMED;
-                broadcast(gameId);
-              }
-            }
-          }, delay);
-        }
-      });
+      if (game.activePlayerId) return;
+      armBuzzers(game);
       
       console.log(`Buzzers armed for game ${gameId}`);
       broadcast(gameId);
@@ -468,10 +478,9 @@ module.exports = function(io, options) {
         value = player.wager || 0;
       } else {
         // Standard round
-        game.categories.forEach(cat => {
-          const clue = cat.clues.find(c => c.id === game.activeClueId);
-          if (clue) value = clue.value;
-        });
+        const clue = findClue(game, game.activeClueId)?.clue;
+        if (!clue) return;
+        value = correct ? clue.value : incorrectCost(player, clue.value);
       }
       
       // Update score
@@ -503,12 +512,7 @@ module.exports = function(io, options) {
           // Wrong answer - reopen buzzers for everyone who has not tried this clue yet.
           // Each player gets one attempt per clue, so earlier misses stay out too.
           if (!game.missedPlayerIds.includes(player.id)) game.missedPlayerIds.push(player.id);
-          game.buzzersOpen = true;
-          game.activePlayerId = null;
-          
-          game.players.forEach(p => {
-            p.buzzerStatus = game.missedPlayerIds.includes(p.id) ? BuzzerStatus.LOSER : BuzzerStatus.ARMED;
-          });
+          armBuzzers(game);
         }
       }
       
@@ -518,17 +522,22 @@ module.exports = function(io, options) {
     
     on('host:cancelBuzz', ({ gameId }) => {
       const game = getGame(gameId);
-      game.buzzersOpen = true;
-      game.activePlayerId = null;
-      
-      // The cancelled buzz costs nothing, but players who already missed this clue stay out
-      game.players.forEach(p => {
-        p.buzzerStatus = game.missedPlayerIds.includes(p.id) ? BuzzerStatus.LOSER : BuzzerStatus.ARMED;
-      });
+      armBuzzers(game);
       
       broadcast(gameId);
     });
     
+    on('host:updateBoosts', ({ gameId, playerId, boosts }, reply) => {
+      const player = getGame(gameId).players.find(p => p.id === playerId);
+      if (!player || !updateBoosts(player, boosts)) {
+        const reason = player ? 'Invalid boost settings.' : 'Player not found.';
+        reply({ ok: false, reason });
+        return socket.emit('game:denied', { reason });
+      }
+      reply({ ok: true });
+      broadcast(gameId);
+    });
+
     on('host:updateScore', ({ gameId, playerId, delta }) => {
       const game = getGame(gameId);
       const player = game.players.find(p => p.id === playerId);

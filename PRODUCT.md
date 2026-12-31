@@ -33,6 +33,7 @@ A self-hosted, no-account practice game that reproduces the structure and timing
 - Do not use Jeopardy! logos, logotypes, audio, imagery or proprietary typefaces. The look is inspired by the broadcast, not a copy of protected assets.
 - The active frontend is the React application in `client/src/`.
 - Final Jeopardy host flow: wagers, clue and answers, reveal and judge, game over. Intended behavior must not change.
+- Mixed-age games: the host can give individual players a 0.5, 1 or 2 second head start, a shorter early-press lockout, a smaller loss for ordinary misses (half, nothing or stop at $0), or a private first-letter hint. All are off by default. Boosts follow the seat across resets that keep players and library loads. Show who has boosts, never someone else's hint. Open the actual buzzer early rather than adjusting race results. Keep one attempt per clue and full stakes on wagers.
 
 ## Brand Commitments
 

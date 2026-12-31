@@ -24,7 +24,7 @@ function createSeat(name: string, index: number, bot = false): Seat {
 }
 
 export default function TestLab() {
-  const { gameState: game, isConnected, removePlayer, updateSettings } = useGame();
+  const { gameState: game, isConnected, removePlayer, updateSettings, updateBoosts } = useGame();
   const roomId = game.gameId;
   const key = `multiplayer-lab:${roomId}`;
   const [seats, setSeats] = React.useState<Seat[]>(() => {
@@ -172,6 +172,7 @@ export default function TestLab() {
                   roomId={roomId}
                   finalResponse={finalClue(game)?.clue.answer}
                   seat={seat}
+                  updateBoosts={updateBoosts}
                   update={changes => setSeats(previous => previous.map(s => s.key === seat.key ? { ...s, ...changes } : s))}
                   remove={playerId => {
                     if (playerId) removePlayer(playerId);

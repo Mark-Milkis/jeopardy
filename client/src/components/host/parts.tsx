@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckIcon, ExternalLinkIcon, FlagIcon, LibraryIcon, LockIcon, MenuIcon, QrCodeIcon, UsersIcon, WifiIcon, WifiOffIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { BoostMark } from '@/components/jeopardy/boosts';
 import { cn } from '@/lib/utils';
 import { useGame, useLibraryRoot } from '@/services/gameService';
 import { GamePhase } from '@/types';
@@ -11,7 +12,7 @@ import { outIds, playerById, roundName, usd } from '@/utils/game';
 
 export const hostTitle = (g: GameState) => (g.phase === GamePhase.GAME_OVER ? 'Game over' : g.categories.length === 0 ? 'New game' : roundName(g.round));
 
-export function HostBar({ onMenu, onInvite, wide }: { onMenu: () => void; onInvite: () => void; wide?: boolean }) {
+export function HostBar({ onMenu, onInvite, onPlayers, wide }: { onMenu: () => void; onInvite: () => void; onPlayers?: () => void; wide?: boolean }) {
   const { gameState: g, isConnected } = useGame();
   const root = useLibraryRoot();
   const total = g.players.length;
@@ -42,6 +43,7 @@ export function HostBar({ onMenu, onInvite, wide }: { onMenu: () => void; onInvi
             </Button>
           </>
         )}
+        {onPlayers && <Button variant="ghost" size="icon" aria-label="Manage players" onClick={onPlayers}><UsersIcon /></Button>}
         <Button variant="outline" className="gap-1.5 px-2" onClick={onInvite} aria-label={`Invite to game ${g.gameId}`}>
           {g.locked ? <LockIcon /> : <QrCodeIcon />} <span className="max-[360px]:sr-only">Invite</span>
           <span className="font-display text-xl font-normal text-gold-bright">{g.gameId}</span>
@@ -103,7 +105,7 @@ export function HostScores({ onOpen }: { onOpen: () => void }) {
               <button
                 type="button"
                 onClick={onOpen}
-                aria-label={`${p.name}, ${usd(p.score)}${isControl ? ', in control' : ''}${isAnswering ? ', answering' : ''}${isOut ? ', out of this clue' : ''}. Open scores`}
+                aria-label={`${p.name}, ${usd(p.score)}${p.boosts ? ', boosted' : ''}${isControl ? ', in control' : ''}${isAnswering ? ', answering' : ''}${isOut ? ', out of this clue' : ''}. Open scores`}
                 className={cn(
                   'flex h-14 w-full cursor-pointer flex-col items-start justify-center rounded-md border-2 px-2.5 text-left transition-colors',
                   isAnswering ? 'border-primary bg-primary text-primary-foreground' : isOut ? 'border-transparent bg-studio-900 hover:bg-studio-800' : cn('bg-studio-800 hover:bg-studio-700', isControl ? 'border-primary' : 'border-transparent'),
@@ -112,6 +114,7 @@ export function HostScores({ onOpen }: { onOpen: () => void }) {
               >
                 <span className={cn('flex w-full items-center gap-1 text-[0.9375rem]', nameCls, isAnswering ? 'text-gold-ink' : isOut ? 'text-muted-foreground' : 'text-studio-200')}>
                   {isControl && <FlagIcon className="size-3.5 shrink-0" aria-hidden />}
+                  {p.boosts && <BoostMark />}
                   <span className="truncate">{p.name}</span>
                 </span>
                 <span className="mt-1 flex w-full items-baseline justify-between gap-1">
@@ -138,12 +141,14 @@ export function HostScores({ onOpen }: { onOpen: () => void }) {
         {answering ? (
           <>
             <span className="shrink-0 text-[0.8125rem] tracking-[0.1em]">Answering</span>
+            {answering.boosts && <BoostMark />}
             <span className="truncate">{answering.name}</span>
           </>
         ) : control ? (
           <>
             <FlagIcon className="size-4 shrink-0 text-gold-bright" aria-hidden />
             <span className="shrink-0 text-[0.8125rem] tracking-[0.1em] text-muted-foreground">Control</span>
+            {control.boosts && <BoostMark />}
             <span className="truncate">{control.name}</span>
           </>
         ) : (
@@ -189,6 +194,7 @@ export function ScoresPanel({ onManage }: { onManage: () => void }) {
               >
                 <span className={cn('flex min-w-0 items-center gap-1 text-[0.9375rem]', nameCls, isAnswering ? 'text-gold-ink' : isOut ? 'text-muted-foreground' : 'text-studio-200')} title={p.name}>
                   {isControl && <FlagIcon className="size-3.5 shrink-0" aria-label="In control" />}
+                  {p.boosts && <BoostMark />}
                   <span className="line-clamp-2 leading-tight [overflow-wrap:anywhere]">{p.name}</span>
                 </span>
                 <span className="flex shrink-0 items-baseline gap-1.5">

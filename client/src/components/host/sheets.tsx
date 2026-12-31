@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Sheet } from '@/components/jeopardy/sheet';
+import { BoostControls, BoostMark } from '@/components/jeopardy/boosts';
 import { VersionBadge } from '@/components/VersionBadge';
 import { cn } from '@/lib/utils';
 import { useGame, useLibraryRoot } from '@/services/gameService';
@@ -24,7 +25,8 @@ type SheetProps = { open: boolean; onOpenChange: (open: boolean) => void; contai
 const NAME_MAX = 40;
 
 function PlayerRow({ p, rank, isControl, isOut }: { p: Player; rank?: number; isControl: boolean; isOut?: boolean }) {
-  const { updateScore, renamePlayer, removePlayer } = useGame();
+  const { updateScore, renamePlayer, removePlayer, updateBoosts } = useGame();
+  const [boosting, setBoosting] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(p.name);
   const [confirm, setConfirm] = React.useState(false);
@@ -57,6 +59,9 @@ function PlayerRow({ p, rank, isControl, isOut }: { p: Player; rank?: number; is
             </span>
           )}
         </span>
+        <Button variant={p.boosts ? 'default' : boosting ? 'secondary' : 'outline'} className="gap-1 px-2" aria-label={`Boosts for ${p.name}`} aria-expanded={boosting} onClick={() => setBoosting(!boosting)}>
+          {p.boosts && <BoostMark />} Boosts
+        </Button>
         <span className={cn('shrink-0 font-display text-xl leading-none', p.score < 0 ? 'text-incorrect-bright' : 'text-white')}>{usd(p.score)}</span>
       </div>
       <div className={cn('mt-1.5 grid grid-cols-3 gap-2', rank !== undefined && 'pl-8')}>
@@ -70,6 +75,7 @@ function PlayerRow({ p, rank, isControl, isOut }: { p: Player; rank?: number; is
           <PencilIcon className="size-4" /> Edit
         </Button>
       </div>
+      {boosting && <div className="mt-2 border-t pt-2"><BoostControls player={p} update={updateBoosts} /></div>}
       {editing && (
         <div className="mt-2 space-y-2 pl-8">
           <form
@@ -121,7 +127,7 @@ export function ScoresSheet({ open, onOpenChange, container }: SheetProps) {
   const out = outIds(g);
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} container={container} title="Players and scores" description={`${n} ${n === 1 ? 'player' : 'players'}. Correct a score by $100, rename a player or remove one.`}>
+    <Sheet open={open} onOpenChange={onOpenChange} container={container} title="Players and scores" description={`${n} ${n === 1 ? 'player' : 'players'}. Changes apply immediately.`}>
       <div className="space-y-3 p-3">
         {notice && (
           <Notice tone={noticeTone} onDismiss={dismissNotice}>

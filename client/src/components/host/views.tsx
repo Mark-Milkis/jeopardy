@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckIcon, FlagIcon, SearchIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { BoostMark } from '@/components/jeopardy/boosts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -127,7 +128,7 @@ export function ClueView() {
         {active && (
           <section className="rounded-md border-2 border-primary bg-studio-800 p-4" aria-label="First to buzz">
             <p className="font-ui text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">{missedIds.length ? 'Buzzed in' : 'First to buzz'}</p>
-            <p className="mt-1 font-display text-3xl uppercase leading-[1.05] text-gold-bright text-shadow-hard [overflow-wrap:anywhere]">{active.name}</p>
+            <p className="mt-1 font-display text-3xl uppercase leading-[1.05] text-gold-bright text-shadow-hard [overflow-wrap:anywhere]">{active.boosts && <BoostMark />} {active.name}</p>
             {delay !== null && <p className="mt-2 text-[0.9375rem] text-muted-foreground">{secs(delay)} after the buzzers opened</p>}
           </section>
         )}
@@ -152,7 +153,7 @@ export function ClueView() {
         <ActionBar
           note={
             <>
-              Correct adds {usd(clue.value)} and gives {active.name} control. Incorrect subtracts {usd(clue.value)}
+              Correct adds {usd(clue.value)} and gives {active.name} control. Incorrect subtracts {usd(g.incorrectCost ?? clue.value)}
               {left > 0
                 ? ` and re-opens the buzzers for the ${left === 1 ? 'one player' : `${left} players`} who ${left === 1 ? 'has' : 'have'} not tried.`
                 : g.players.length > 1

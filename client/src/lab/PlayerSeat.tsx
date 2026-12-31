@@ -2,6 +2,7 @@ import React from 'react';
 import { Settings2Icon, XIcon } from 'lucide-react';
 
 import PlayerView from '@/components/PlayerView';
+import { BoostControls } from '@/components/jeopardy/boosts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -9,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { GameProvider, useGame } from '@/services/gameService';
-import { BuzzerStatus, GamePhase } from '@/types';
+import { BuzzerStatus, GamePhase, type Boosts } from '@/types';
 import { ddMax, ddStep, finalStep, hasAnswer, hasWager, maxFinalWager, playerById } from '@/utils/game';
 
 export type Seat = {
@@ -26,6 +27,7 @@ type SeatProps = {
   seat: Seat;
   finalResponse?: string; // Supplied by the lab's host monitor, not the player socket.
   update: (changes: Partial<Seat>) => void;
+  updateBoosts: (id: string, changes: Boosts) => void;
   remove: (id: string | null) => void;
 };
 
@@ -52,7 +54,7 @@ export function PlayerSeat({ roomId, ...props }: SeatProps & { roomId: string })
   );
 }
 
-function Screen({ seat, finalResponse, update, remove, cancel }: SeatProps & { cancel: () => void }) {
+function Screen({ seat, finalResponse, update, updateBoosts, remove, cancel }: SeatProps & { cancel: () => void }) {
   const { gameState: game, currentPlayerId, joinGame, isConnected, notice } = useGame();
   const player = playerById(game, currentPlayerId);
   const joined = React.useRef(false);
@@ -89,7 +91,7 @@ function Screen({ seat, finalResponse, update, remove, cancel }: SeatProps & { c
           <Switch id={uid} checked={seat.bot} onCheckedChange={bot => update({ bot })} /> Bot
         </Label>
         <div className="flex-1" />
-        <Settings seat={seat} update={update} />
+        <Settings seat={seat} update={update} updateBoosts={updateBoosts} />
         <Button variant="ghost" size="icon" aria-label={`Remove ${name}`} title="Remove player" onClick={() => remove(currentPlayerId)}>
           <XIcon />
         </Button>
@@ -130,7 +132,9 @@ function Bot({ seat, finalResponse }: Pick<SeatProps, 'seat' | 'finalResponse'>)
   return null;
 }
 
-function Settings({ seat, update }: Pick<SeatProps, 'seat' | 'update'>) {
+function Settings({ seat, update, updateBoosts }: Pick<SeatProps, 'seat' | 'update' | 'updateBoosts'>) {
+  const { gameState, currentPlayerId } = useGame();
+  const player = playerById(gameState, currentPlayerId);
   const [open, setOpen] = React.useState(false);
   const fields = [
     ['reaction', 'Bot reaction (ms)', 5000],
@@ -163,6 +167,12 @@ function Settings({ seat, update }: Pick<SeatProps, 'seat' | 'update'>) {
           setOpen(false);
         }}>
           <DialogBody>
+            {player && (
+              <div className="space-y-2 border-b pb-3">
+                <h3 className="font-bold">Boosts apply immediately</h3>
+                <BoostControls player={player} update={updateBoosts} />
+              </div>
+            )}
             {fields.map(([key, label, max]) => (
               <div className="space-y-1.5" key={key}>
                 <Label htmlFor={key}>{label}</Label>

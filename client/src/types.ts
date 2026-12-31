@@ -10,10 +10,17 @@ export enum GamePhase {
 
 export enum BuzzerStatus {
   IDLE = 'IDLE',      // Default state
-  LOCKED = 'LOCKED',  // Host is reading, cannot buzz
+  LOCKED = 'LOCKED',  // Reading, waiting for a head start, or serving a lockout
   ARMED = 'ARMED',    // Host opened buzzers, can buzz
   WINNER = 'WINNER',  // This player buzzed first
   LOSER = 'LOSER'     // Someone else buzzed first
+}
+
+export interface Boosts {
+  headStartMs?: 0 | 500 | 1000 | 2000;
+  shortLockout?: boolean;
+  wrongAnswer?: 'full' | 'half' | 'free' | 'floor';
+  hint?: boolean;
 }
 
 export interface Player {
@@ -21,6 +28,8 @@ export interface Player {
   name: string;
   score: number;
   buzzerStatus: BuzzerStatus;
+  boosts?: Boosts;
+  buzzerOpensAt?: number; // Server time for this player, only during a buzz race
   avatar?: string;
   lockedOutUntil?: number; // Timestamp for early buzz penalty
   wager?: number; // Final Jeopardy wager. Boards and phones get it only for their own player, until the reveal shows each player
@@ -81,6 +90,8 @@ export interface GameState {
   round: GameRound;
   categories: Category[];
   activeClueId: string | null;
+  responseHint?: string; // Only on the eligible player's own device
+  incorrectCost?: number; // Host's preview while judging a regular clue
   buzzersOpen: boolean;
   activePlayerId: string | null; // The player currently answering
   players: Player[];

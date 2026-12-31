@@ -1,4 +1,5 @@
 const { randomInt, randomUUID } = require('node:crypto');
+const { responseHint, incorrectCost } = require('./boosts');
 
 function setting(name, fallback) {
   const value = Number(process.env[name] ?? fallback);
@@ -61,7 +62,7 @@ module.exports = function createRooms(io, createGame, {
   maxAge = setting('ROOM_MAX_AGE_MS', 12 * 3600_000),
   cooldown = setting('ROOM_CODE_COOLDOWN_MS', 3600_000),
   interval = setting('ROOM_SWEEP_MS', 60_000)
-} = {}) {
+} = {}, refreshBuzzers) {
   const rooms = new Map();
   const retired = new Map();
 
@@ -69,11 +70,26 @@ module.exports = function createRooms(io, createGame, {
     const room = rooms.get(code);
     if (!room) return;
     const { game } = room;
-    io.to(`hosts:${code}`).emit('gameState:update', game);
-    // Boards and phones share one state. Only a player holding Final entries that are not on screen yet gets their own copy.
-    const holding = game.players.filter(p => p.socketId && holdsFinal(game, p));
-    io.to(code).except([`hosts:${code}`, ...holding.map(p => p.socketId)]).emit('gameState:update', publicState(game));
-    for (const p of holding) io.to(p.socketId).emit('gameState:update', publicState(game, p.id));
+    clearTimeout(room.buzzerTimer);
+    const delay = refreshBuzzers(game);
+    if (delay !== undefined) room.buzzerTimer = setTimeout(() => broadcast(code), delay).unref();
+
+    const clue = game.activeClueId && game.categories.flatMap(c => c.clues).find(k => k.id === game.activeClueId);
+    const judging = game.phase === 'CLUE' && game.round !== 'FINAL_JEOPARDY' && game.players.find(p => p.id === game.activePlayerId);
+    io.to(`hosts:${code}`).emit('gameState:update', judging && clue
+      ? { ...game, incorrectCost: incorrectCost(judging, clue.value) } : game);
+
+    // Never put a hint on the game or a player. Only personalize the current device's copy.
+    const shown = game.phase === 'CLUE' || (game.phase === 'DAILY_DOUBLE' && entered(game.dailyDoubleWager));
+    const getsHint = p => shown && p.boosts?.hint && (!clue?.isDailyDouble || game.dailyDoublePlayerId === p.id);
+    const holding = game.players.filter(p => p.socketId && (holdsFinal(game, p) || getsHint(p)));
+    const shared = publicState(game);
+    io.to(code).except([`hosts:${code}`, ...holding.map(p => p.socketId)]).emit('gameState:update', shared);
+    const hint = holding.some(getsHint) && responseHint(clue?.answer);
+    for (const p of holding) {
+      const own = holdsFinal(game, p) ? publicState(game, p.id) : shared;
+      io.to(p.socketId).emit('gameState:update', hint && getsHint(p) ? { ...own, responseHint: hint } : own);
+    }
   }
 
   function expire(room, now) {
@@ -84,6 +100,7 @@ module.exports = function createRooms(io, createGame, {
       : null;
     if (!reason) return false;
     const code = game.gameId;
+    clearTimeout(room.buzzerTimer);
     rooms.delete(code);
     retired.set(code, now + cooldown);
     io.to(code).emit('game:closed', { reason });

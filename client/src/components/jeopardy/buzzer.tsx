@@ -100,7 +100,7 @@ export function BuzzPad({ state, hint, short, onPress, compact }: { state: Buzze
         {s.icon}
         {s.label}
       </button>
-      <p className="min-h-10 text-center text-[0.9375rem] leading-snug text-muted-foreground" aria-live="polite">
+      <p className="min-h-10 text-center text-[0.9375rem] leading-snug text-muted-foreground [overflow-wrap:anywhere]" aria-live="polite">
         {hint}
       </p>
     </div>

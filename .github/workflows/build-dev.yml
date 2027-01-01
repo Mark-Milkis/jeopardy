@@ -47,6 +47,18 @@ jobs:
       - name: Run regression tests
         run: npm test
 
+      - name: Check the built TV page in Chrome
+        env:
+          PUBLIC_URL: http://tv.example.test
+        run: |
+          python3 -m pip install playwright
+          cp -r client/src/dist public
+          node server/index.js &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --silent --show-error --fail --retry 10 --retry-connrefused http://127.0.0.1:3000/health
+          python3 client/tests/tv.py http://127.0.0.1:3000
+
       - name: Login to Docker Hub
         if: github.event_name == 'push'
         uses: docker/login-action@v3

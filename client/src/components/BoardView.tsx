@@ -1,16 +1,18 @@
 import React from 'react';
 import { useGame } from '../services/gameService';
 import { GamePhase } from '../types';
-import { BoardGrid, ClueScreen, ControlBar, DailyDoubleScreen, FinalCategoryScreen, FinalRevealScreen, RoundBreakScreen, ScoreStrip, StandingsScreen, TvFrame, stripLayout } from './jeopardy/board';
+import * as standard from './jeopardy/board';
 import { finalClue, findActive, playerById, roundName, toTv, usd } from '../utils/game';
 import { RoomInvite } from './RoomInvite';
 import { BoostMark } from './jeopardy/boosts';
 
-/**
- * The audience screen, drawn at 16:9 and letterboxed to the window. Scores stay off it unless the host turns on
- * "Show scores on board"; the control bar can be turned off the same way.
- */
-const BoardView: React.FC = () => {
+// Both entries use the same phase transitions and visibility rules, with different screen layouts.
+type Screens = Pick<typeof standard, 'BoardGrid' | 'ClueScreen' | 'ControlBar' | 'DailyDoubleScreen' |
+  'FinalCategoryScreen' | 'FinalRevealScreen' | 'RoundBreakScreen' | 'ScoreStrip' | 'StandingsScreen' | 'TvFrame'>;
+
+export function AudienceBoard({ screens }: { screens: Screens }) {
+  const { BoardGrid, ClueScreen, ControlBar, DailyDoubleScreen, FinalCategoryScreen, FinalRevealScreen,
+    RoundBreakScreen, ScoreStrip, StandingsScreen, TvFrame } = screens;
   const { gameState: g, isConnected } = useGame();
   const showScores = !!g.showScoresOnBoard;
   const control = g.showControl !== false ? playerById(g, g.controlPlayerId) : null;
@@ -27,7 +29,7 @@ const BoardView: React.FC = () => {
   if (g.categories.length === 0 && g.phase !== GamePhase.GAME_OVER) {
     const online = g.players.filter(p => p.isConnected);
     return (
-      <main className="flex h-full flex-col overflow-y-auto bg-board-screen text-center">
+      <main className="board-lobby flex h-full flex-col overflow-y-auto bg-board-screen text-center">
         {!isConnected && <p role="status" className="bg-incorrect p-1">Reconnecting to the server…</p>}
         <div className="my-auto flex items-center justify-center gap-[5vw] px-[4vw] py-[4vh] max-sm:portrait:flex-col">
           <div className="min-w-0">
@@ -59,7 +61,7 @@ const BoardView: React.FC = () => {
           main = (
             <BoardGrid
               categories={g.categories.map((c) => ({ id: c.id, title: c.title, clues: c.clues.map((k) => ({ id: k.id, value: k.value, done: k.isCompleted })) }))}
-              reserve={(bar ? 6 : 0) + (strip ? stripLayout(g.players.length).height : 0)}
+              reserve={(bar ? 6 : 0) + (strip ? standard.stripLayout(g.players.length).height : 0)}
             />
           );
         }
@@ -122,7 +124,7 @@ const BoardView: React.FC = () => {
   }
 
   return (
-    <div className="grid h-full w-full cursor-none select-none place-items-center bg-grout [container-type:size]">
+    <div className="board-stage grid h-full w-full cursor-none select-none place-items-center bg-grout [container-type:size]">
       <TvFrame className="w-[min(100cqw,calc(100cqh*16/9))]">
         <div className="flex h-full flex-col">
           <div className="relative min-h-0 flex-1">{main}</div>
@@ -144,6 +146,8 @@ const BoardView: React.FC = () => {
       </TvFrame>
     </div>
   );
-};
+}
 
-export default BoardView;
+export default function BoardView() {
+  return <AudienceBoard screens={standard} />;
+}

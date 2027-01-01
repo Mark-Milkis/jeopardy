@@ -266,6 +266,8 @@ Pill with a 1px border, label type 13px, always a word (Connected, Waiting, Lock
 - **Dialog (paper):** blue header with a 3px gold rule, scrolling body, footer on paper-2; full screen on phones.
 
 ### Board (signature)
+
+**Older TV entry (`/tv`).** Match the board's colours, hard shadows and self-hosted Anton, Bitter and Barlow Condensed faces. Use the same stage, tile and podium gradients as `index.css`, but plain CSS and viewport units on the full-screen display. Flex columns and margins replace grid and gap; a static sunburst replaces the rotating Daily Double. The four-place code entry has a large pointer keypad with gold focus, a white outline and arrow/OK navigation. Do not depend on hover, a software keyboard or any Tailwind utilities here.
 Square studio-600 cells on grout, gold value centred, played cells blank. Nothing about scores is on the board by default; an optional thin bar names the player in control (the round's first picker, then the last correct answerer; a Daily Double player keeps control), and never shows a score. Daily Double has a rotating sunburst behind a pulsing two-line headline; both stop under reduced motion. While a player is answering, a gold bar under the clue names them.
 
 ### Host control panel (signature)

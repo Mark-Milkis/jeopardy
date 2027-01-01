@@ -190,7 +190,7 @@ export function ScoreStrip({
 const isAudio = (url: string) => /\.(mp3|wav|m4a|ogg)(\?|#|$)/i.test(url);
 
 /** One clue attachment. A file that fails to load becomes a labelled notice instead of a broken box. */
-function MediaItem({ url }: { url: string }) {
+export function MediaItem({ url }: { url: string }) {
   const [failed, setFailed] = React.useState(false);
   const audio = isAudio(url);
   if (failed) {

@@ -5,6 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#05002e" />
     <title>Jeopardy Pro</title>
+    <script>
+      // Keep this check readable by engines that cannot parse the module bundle.
+      (function () {
+        if (window.CSS && CSS.supports && CSS.supports('container-type', 'size') && CSS.supports('width', '1cqw')) return;
+        var route = location.hash.split('?')[0];
+        var board = /^#\/board(?:\/([0-9]{4}))?\/?$/i.exec(route);
+        location.replace('/tv/' + (board && board[1] ? '#/board/' + board[1] :
+          board || !route || route === '#/' ? '' : '#/unsupported'));
+      }());
+    </script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23120081'/%3E%3Crect x='6' y='6' width='20' height='20' rx='2' fill='%23ffc928'/%3E%3C/svg%3E" />
     <link rel="preload" href="/fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/bitter-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />

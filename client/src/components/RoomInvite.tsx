@@ -8,7 +8,8 @@ async function joinBase() {
   const response = await fetch('/api/join-address');
   if (!response.ok) throw new Error('Could not look up the join address.');
   const { publicUrl, lan }: { publicUrl?: string; lan?: string } = await response.json();
-  const url = new URL(publicUrl || location.pathname, location.origin);
+  // A phone scanning the TV's QR code needs the main app, not the TV entry.
+  const url = new URL(publicUrl || location.pathname.replace(/\/tv(?:\/(?:index\.html)?)?$/, '/'), location.origin);
   if (!publicUrl && /^(localhost|127\..*|0\.0\.0\.0|\[::1\])$/.test(url.hostname) && lan) url.hostname = lan;
   if (!/^https?:$/.test(url.protocol) || /^(localhost|127\..*|0\.0\.0\.0|\[::1\])$/.test(url.hostname)) {
     throw new Error('Connect to Wi-Fi or configure PUBLIC_URL to invite phones.');

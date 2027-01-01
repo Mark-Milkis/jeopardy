@@ -7,6 +7,8 @@ The Jeopardy Pro v2 application uses Socket.IO for real-time bidirectional commu
 - **Player Views**: Individual player screens with buzzer controls
 - **Board View**: Large display showing game board and active clues
 
+Both `/#/board/CODE` and the older-browser `/tv/#/board/CODE` use `GameProvider` to send `game:join` with `{ gameId: CODE, role: 'board' }` on every connection. The four digits are a string. Neither creates a player nor sends host credentials. Both receive the same public `gameState:update`, display `hostAwayUntil` and stop on `game:closed`. The TV lobby links phones to the main `/#/play/CODE` route, not the TV page.
+
 ## Backend Structure
 
 ### Socket Server: `/server/sockets/gameSocket.js`

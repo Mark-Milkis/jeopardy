@@ -40,6 +40,12 @@ Choose **Host a game**. Every new room gets its own four-digit code, including a
 - The code is not a host credential. The browser remembers a private host key per room. Reopen the same host URL in that browser, or use **Invite → Add another host device** to share a private link with a trusted co-host. Never project this link. Only hosts receive clue responses, and players and the board are sent a clue's text and media only while it is open, so nobody can read ahead or spot the Daily Doubles from their device. In Final Jeopardy, nobody but the host gets another player's wager or response until the reveal reaches it. The separate game library and editor are still public; use a trusted network.
 - Set `PUBLIC_URL` on the server to the site's full HTTP(S) base URL for QR links. Otherwise links use the current site, replacing localhost with a detected private IPv4 address and keeping the frontend port. For phones, use the same Wi-Fi and allow access to that port. On a machine with several network adapters, set `PUBLIC_URL` explicitly if detection picks the wrong one. Never expose Vite to the public internet.
 
+## Older smart TVs
+
+Open **`/tv`** on the same server (for example `http://192.168.1.20:3000/tv`). Pick digits with the remote's arrows and OK, press number keys, or click the keypad. The fourth digit opens the audience board. Use Back to enter another code. Players scan the lobby QR code with their phones, not the TV.
+
+The TV page targets Samsung 2018 and newer (Chromium 56+). Browsers without CSS size containers or container units automatically get it at home, `/#/board`, and `/#/board/0042` (example code). Join, host, library, editor and lab require a modern phone or computer. The TV page shows the same live game, including scores and control when enabled.
+
 ## Play without a TV
 
 No screen to cast, or everyone on a video call? Choose **Phones only** under **How you play** when you host (or preview a game from the library), instead of **Play with a TV**. You can switch at any time in **Game menu → How you play**. Every phone then shows what the audience board would:

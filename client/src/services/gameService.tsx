@@ -130,7 +130,7 @@ function HostAway({ until }: { until: number }) {
   const now = useNow(true, 1000);
   const minutes = Math.max(0, Math.ceil((until - now) / 60_000));
   return (
-    <p role="status" className="shrink-0 bg-gold-bright px-3 py-2 text-center font-ui text-lg font-bold leading-tight text-gold-ink">
+    <p role="status" className="host-away shrink-0 bg-gold-bright px-3 py-2 text-center font-ui text-lg font-bold leading-tight text-gold-ink">
       Host disconnected. {minutes ? `The game closes in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.` : 'The game is closing.'}
     </p>
   );
@@ -563,7 +563,7 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
   }, [currentGameId]);
 
   if (failure || !ready) return (
-    <main className="flex h-full flex-col items-center justify-center gap-5 bg-stage p-5 text-center">
+    <main className="room-status flex h-full flex-col items-center justify-center gap-5 bg-stage p-5 text-center">
       <h1 className="font-display text-3xl uppercase text-gold-bright">Game {roomId}</h1>
       <p role={failure ? 'alert' : 'status'} className="max-w-sm text-lg">{failure || 'Connecting to the game…'}</p>
       <Button asChild variant="outline"><Link to="/">Back to home</Link></Button>
@@ -614,7 +614,7 @@ export const GameProvider = ({ children, roomId = '', role = 'player', seat, sch
       addPlayer
     }}>
       {roomId && role !== 'host' ? (
-        <div className="flex h-full flex-col">
+        <div className="room-shell flex h-full flex-col">
           {gameState.hostAwayUntil && <HostAway until={gameState.hostAwayUntil} />}
           <div className="min-h-0 flex-1">{children}</div>
         </div>
